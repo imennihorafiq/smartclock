@@ -4,9 +4,7 @@
 #include <SPI.h>
 #include <FS.h>
 #include <LittleFS.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ST7789.h>
-#include <Adafruit_ST7735.h>
+#include <LovyanGFX.hpp>
 #include "esp_timer.h"
 #include <time.h>
 #include <math.h>
@@ -15,19 +13,22 @@
 const char* WIFI_SSID = "Praxadnoy_2.4_2.4GHz";
 const char* WIFI_PASS = "bratgoturbaxdauzundu";
 
-// ================= UPPER SCREEN (1.3" 240x240 ST7789 on VSPI) =================
-// SCL->18, SDA->23, RES->16, DC->17, BLK->5, VCC->3V3
-#define TFT_RES   16
-#define TFT_DC    17
-#define TFT_BLK   5
+// ================= UPPER SCREEN (1.3" 240x240 ST7789 on VSPI / SPI3) =================
+#define TFT_SCK    18
+#define TFT_MOSI   23
+#define TFT_RES    16
+#define TFT_DC     17
+#define TFT_BLK    5
+#define TFT1_FREQ  40000000  // Drop to 24000000 if long jumper wires glitch
+#define TFT1_ROT_OFFSET 0
 
-// ================= LOWER SCREEN (1.8" 128x160 ST7735S on HSPI) =================
-// SCL->14, SDA->13, CS->15, DC->2, RES->4, BLK->3V3, VCC->5V (if 662K reg) or 3V3
-#define TFT2_SCK  14
-#define TFT2_MOSI 13
-#define TFT2_CS   15
-#define TFT2_DC   2
-#define TFT2_RES  4
+// ================= LOWER SCREEN (1.8" 128x160 ST7735S on HSPI / SPI2) =================
+#define TFT2_SCK   14
+#define TFT2_MOSI  13
+#define TFT2_CS    15
+#define TFT2_DC    2
+#define TFT2_RES   4
+#define TFT2_FREQ  16000000  // Drop to 8000000 if long jumper wires glitch
 #define TFT2_ROT_OFFSET 0
 
 // ================= SENSORS, CONTROLS, AUDIO & HAPTICS =================
@@ -42,23 +43,231 @@ const char* WIFI_PASS = "bratgoturbaxdauzundu";
 #define SPEAKER_PIN    25
 #define VIBE_PIN       26
 
-// Forces ST7735 initR() to run at 8 MHz instead of 32 MHz on jumper wires
-class SafeST7735 : public Adafruit_ST7735 {
+#define ST77XX_BLACK 0x0000
+#define ST77XX_WHITE 0xFFFF
+
+// ================= LOVYANGFX DUAL DMA CONFIG =================
+class LGFX_Upper : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7789 _panel;
+  lgfx::Bus_SPI      _bus;
 public:
-  using Adafruit_ST7735::Adafruit_ST7735;
-  void begin(uint32_t freq = 0) override {
-    Adafruit_ST7735::begin(freq ? freq : 8000000);
+  LGFX_Upper(void) {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI3_HOST;
+      cfg.spi_mode    = 3; // CS-less ST7789 uses SPI_MODE3
+      cfg.freq_write  = TFT1_FREQ;
+      cfg.freq_read   = 16000000;
+      cfg.spi_3wire   = false;
+      cfg.use_lock    = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk    = TFT_SCK;
+      cfg.pin_mosi    = TFT_MOSI;
+      cfg.pin_miso    = -1;
+      cfg.pin_dc      = TFT_DC;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs       = -1;
+      cfg.pin_rst      = TFT_RES;
+      cfg.pin_busy     = -1;
+      cfg.panel_width  = 240;
+      cfg.panel_height = 240;
+      cfg.offset_x     = 0;
+      cfg.offset_y     = 0;
+      cfg.readable     = false;
+      cfg.invert       = true;
+      cfg.rgb_order    = false;
+      cfg.dlen_16bit   = false;
+      cfg.bus_shared   = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
   }
 };
 
-Adafruit_ST7789 tft = Adafruit_ST7789(-1, TFT_DC, TFT_RES);
-SPIClass hspi(HSPI);
-SafeST7735 tft2 = SafeST7735(&hspi, TFT2_CS, TFT2_DC, TFT2_RES);
-WebServer server(80);
+class LGFX_Lower : public lgfx::LGFX_Device {
+  lgfx::Panel_ST7735S _panel;
+  lgfx::Bus_SPI       _bus;
+public:
+  LGFX_Lower(void) {
+    {
+      auto cfg = _bus.config();
+      cfg.spi_host    = SPI2_HOST;
+      cfg.spi_mode    = 0;
+      cfg.freq_write  = TFT2_FREQ;
+      cfg.freq_read   = 8000000;
+      cfg.spi_3wire   = false;
+      cfg.use_lock    = true;
+      cfg.dma_channel = SPI_DMA_CH_AUTO;
+      cfg.pin_sclk    = TFT2_SCK;
+      cfg.pin_mosi    = TFT2_MOSI;
+      cfg.pin_miso    = -1;
+      cfg.pin_dc      = TFT2_DC;
+      _bus.config(cfg);
+      _panel.setBus(&_bus);
+    }
+    {
+      auto cfg = _panel.config();
+      cfg.pin_cs       = TFT2_CS;
+      cfg.pin_rst      = TFT2_RES;
+      cfg.pin_busy     = -1;
+      cfg.panel_width  = 128;
+      cfg.panel_height = 160;
+      cfg.offset_x     = 0;
+      cfg.offset_y     = 0;
+      cfg.readable     = false;
+      cfg.invert       = false;
+      cfg.rgb_order    = false;
+      cfg.dlen_16bit   = false;
+      cfg.bus_shared   = false;
+      _panel.config(cfg);
+    }
+    setPanel(&_panel);
+  }
+};
 
+LGFX_Upper tft;
+LGFX_Lower tft2;
+lgfx::LGFX_Sprite spr1(&tft);
+lgfx::LGFX_Sprite spr2(&tft2);
+static uint16_t lowerBuf[128 * 160];
+bool spr1BigEndian = true, spr2BigEndian = true;
+
+// 3-band virtual canvas wrapper (240x80x16bit DMA = 38.4KB RAM, full 16-bit color, zero flicker)
+struct UpperCanvas {
+  lgfx::LGFX_Sprite* s;
+  int16_t oy;
+  UpperCanvas(lgfx::LGFX_Sprite* sp, int16_t yOff) : s(sp), oy(yOff) {}
+  void fillScreen(uint16_t c) { s->fillScreen(c); }
+  void drawPixel(int x, int y, uint16_t c) { s->drawPixel(x, y - oy, c); }
+  void drawLine(int x0, int y0, int x1, int y1, uint16_t c) { s->drawLine(x0, y0 - oy, x1, y1 - oy, c); }
+  void drawWideLine(int x0, int y0, int x1, int y1, float w, uint16_t c) { s->drawWideLine(x0, y0 - oy, x1, y1 - oy, w, c); }
+  void drawRect(int x, int y, int w, int h, uint16_t c) { s->drawRect(x, y - oy, w, h, c); }
+  void fillRect(int x, int y, int w, int h, uint16_t c) { s->fillRect(x, y - oy, w, h, c); }
+  void drawRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->drawRoundRect(x, y - oy, w, h, r, c); }
+  void fillRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->fillRoundRect(x, y - oy, w, h, r, c); }
+  void drawCircle(int x, int y, int r, uint16_t c) { s->drawCircle(x, y - oy, r, c); }
+  void fillCircle(int x, int y, int r, uint16_t c) { s->fillCircle(x, y - oy, r, c); }
+  void fillSmoothCircle(int x, int y, int r, uint16_t c) { s->fillSmoothCircle(x, y - oy, r, c); }
+  void fillArc(int x, int y, int r0, int r1, float a0, float a1, uint16_t c) { s->fillArc(x, y - oy, r0, r1, a0, a1, c); }
+  void fillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t c) { s->fillTriangle(x0, y0 - oy, x1, y1 - oy, x2, y2 - oy, c); }
+  void setTextSize(float sz) { s->setTextSize(sz); }
+  void setTextColor(uint16_t fg) { s->setTextColor(fg); }
+  void setTextColor(uint16_t fg, uint16_t bg) { s->setTextColor(fg, bg); }
+  void setCursor(int x, int y) { s->setCursor(x, y - oy); }
+  void print(const String& txt) { s->print(txt); }
+  void print(const char* txt) { s->print(txt); }
+  void drawJpgMem(const uint8_t* data, uint32_t len, int x, int y) { s->drawJpg(data, len, x, y - oy); }
+};
+
+WebServer server(80);
 char devName[17] = "MY SMARTCLOCK";
 String devId = "";
 
+// ================= PER-SCREEN CALIBRATION ENGINE =================
+struct ScreenCal {
+  uint8_t invert;      // 0/1
+  uint8_t bgr;         // 0/1
+  uint8_t vcom;        // 0..63 or 255 = panel default
+  uint8_t gammaPreset; // 0..3 (GAMSET 0x26)
+  uint8_t rGain;       // 50..150 (%)
+  uint8_t gGain;       // 50..150 (%)
+  uint8_t bGain;       // 50..150 (%)
+  uint8_t gamma100;    // 60..180 (0.60..1.80)
+  uint8_t blackLift;   // 0..40
+  uint8_t sat;         // 50..150 (%)
+};
+struct CalStore { uint8_t magic; ScreenCal scr[2]; };
+
+CalStore calStore;
+uint8_t lutR[2][32], lutG[2][64], lutB[2][32];
+int calPattern = 0; // 0=Off, 1=Bars, 2=R, 3=G, 4=B, 5=W, 6=Gray15, 7=Gradient, 8=Grid, 9=Photo
+int calTarget  = 0; // 0=Upper, 1=Lower, 2=Both
+
+void saveCalFS() { File f = LittleFS.open("/cal2.dat", "w"); if (f) { f.write((uint8_t*)&calStore, sizeof(calStore)); f.close(); } }
+
+void rebuildCalLut(int s) {
+  ScreenCal& c = calStore.scr[s];
+  float gm = constrain((int)c.gamma100, 60, 180) / 100.0f;
+  float lift = constrain((int)c.blackLift, 0, 40);
+  auto fillCh = [&](int steps, uint8_t gainPct, uint8_t* out) {
+    float g = constrain((int)gainPct, 50, 150) / 100.0f;
+    for (int i = 0; i < steps; i++) {
+      float n = (float)i / (steps - 1);
+      float v = (lift + (255.0f - lift) * powf(n, gm)) * g;
+      out[i] = (uint8_t)constrain((int)roundf(v), 0, 255);
+    }
+  };
+  fillCh(32, c.rGain, lutR[s]);
+  fillCh(64, c.gGain, lutG[s]);
+  fillCh(32, c.bGain, lutB[s]);
+}
+
+void applyHwPanelCal(int s) {
+  lgfx::LGFX_Device* dev = (s == 0) ? (lgfx::LGFX_Device*)&tft : (lgfx::LGFX_Device*)&tft2;
+  dev->invertDisplay(calStore.scr[s].invert != 0);
+  dev->startWrite();
+  static const uint8_t gCurves[4] = {0x01, 0x02, 0x04, 0x08};
+  dev->writeCommand(0x26);
+  dev->writeData(gCurves[calStore.scr[s].gammaPreset & 3]);
+  if (calStore.scr[s].vcom <= 63) {
+    dev->writeCommand(s == 0 ? 0xBB : 0xC5);
+    dev->writeData(calStore.scr[s].vcom);
+  }
+  dev->endWrite();
+}
+
+void seedDefaultCal() {
+  calStore.magic = 0xC2;
+  calStore.scr[0] = {1, 0, 255, 0, 100, 100, 100, 100, 0, 100}; // ST7789 IPS invert=1
+  calStore.scr[1] = {0, 0, 255, 0, 100, 100, 100, 100, 0, 100}; // ST7735S invert=0
+  saveCalFS();
+}
+
+bool calIsNeutral(int s) {
+  const ScreenCal& c = calStore.scr[s];
+  return c.bgr == 0 && c.rGain == 100 && c.gGain == 100 && c.bGain == 100 &&
+         c.gamma100 == 100 && c.blackLift == 0 && c.sat == 100;
+}
+
+inline uint16_t cal565(uint16_t c, int s) {
+  if (c == 0) return 0; // Keep bezel-black #000000 pure black
+  uint8_t r = lutR[s][(c >> 11) & 31];
+  uint8_t g = lutG[s][(c >> 5)  & 63];
+  uint8_t b = lutB[s][c & 31];
+  int sat = calStore.scr[s].sat;
+  if (sat != 100) {
+    int l = (r * 77 + g * 150 + b * 29) >> 8;
+    r = (uint8_t)constrain(l + (((int)r - l) * sat) / 100, 0, 255);
+    g = (uint8_t)constrain(l + (((int)g - l) * sat) / 100, 0, 255);
+    b = (uint8_t)constrain(l + (((int)b - l) * sat) / 100, 0, 255);
+  }
+  if (calStore.scr[s].bgr) { uint8_t t = r; r = b; b = t; }
+  uint16_t out = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+  return out ? out : 0x0821;
+}
+
+void applyCalToSprite(lgfx::LGFX_Sprite& sp, int s, bool isBigEnd) {
+  if (calIsNeutral(s)) return;
+  uint16_t* buf = (uint16_t*)sp.getBuffer();
+  uint32_t cnt = (uint32_t)sp.width() * sp.height();
+  if (isBigEnd) {
+    for (uint32_t i = 0; i < cnt; i++) {
+      uint16_t c = __builtin_bswap16(buf[i]);
+      if (c) buf[i] = __builtin_bswap16(cal565(c, s));
+    }
+  } else {
+    for (uint32_t i = 0; i < cnt; i++) {
+      uint16_t c = buf[i];
+      if (c) buf[i] = cal565(c, s);
+    }
+  }
+}
+
+// ================= GLOBAL RUNTIME & SENSORS =================
 bool isMuted = false;
 int masterVol = 80;
 bool vibeEnabled = true;
@@ -423,6 +632,7 @@ void updateAudioAndVibe() {
 #define MAX_ANIM_FRAMES 8
 #define MAX_CODE_PILLS  4
 #define MAX_CODE_LEN    650
+#define MAX_PHOTOS      3
 
 struct CustomApp { char name[13]; uint8_t type; uint8_t target; uint8_t colorIdx; };
 struct AppStore  { uint8_t magic; uint8_t count; CustomApp apps[MAX_CUSTOM_APPS]; };
@@ -430,27 +640,28 @@ struct LayoutConfig { uint8_t magic; uint8_t upper[3]; uint8_t lower[3]; };
 struct AnimMeta  { char name[13]; uint8_t target; uint8_t len; uint8_t fps; uint8_t partner; };
 struct AnimIndex { uint8_t magic; uint8_t count; AnimMeta items[MAX_SAVED_ANIMS]; };
 struct CodeMeta  { uint8_t magic; uint8_t count; char names[MAX_CODE_PILLS][13]; uint8_t partners[MAX_CODE_PILLS]; };
+struct PhotoMeta { char name[13]; uint8_t valid; uint8_t partner; };
+struct PhotoIndex{ uint8_t magic; PhotoMeta items[MAX_PHOTOS]; };
 
 AppStore store;
 LayoutConfig layout;
 AnimIndex animIdx;
 CodeMeta uCodeMeta, lCodeMeta;
+PhotoIndex photoIdx;
 
 char uScripts[MAX_CODE_PILLS][MAX_CODE_LEN];
 char lScripts[MAX_CODE_PILLS][MAX_CODE_LEN];
 int  uCodeVal[MAX_CODE_PILLS] = {1, 1, 0, 0};
 bool uCodeRun[MAX_CODE_PILLS] = {false};
-int  prevHandX[4] = {120, 120, 120, 120};
-int  prevHandY[4] = {120, 120, 120, 120};
 
 uint16_t animBuf[MAX_ANIM_FRAMES][576];
-int loadedAnimSlot = -1, upAnimFrame = 0, prevUpAnimFrame = -1, loAnimFrame = 0;
+int loadedAnimSlot = -1, upAnimFrame = 0, loAnimFrame = 0;
 unsigned long lastUpAnimTick = 0, lastLoAnimTick = 0;
 bool upAnimPlaying = true;
 int custVal[MAX_CUSTOM_APPS] = {0};
 bool custRun[MAX_CUSTOM_APPS] = {false};
 
-uint16_t matBuf[32][32], prevMatBuf[32][32];
+uint16_t matBuf[32][32];
 bool lowerNeedsFullRedraw = true;
 
 const uint16_t PIX_PALETTE[8] = { 0x0000, 0xFFFF, 0xFD20, 0x07FF, 0xF81F, 0x07E0, 0xF800, 0xFFE0 };
@@ -488,10 +699,12 @@ void parseScriptMeta(const char* src, char* outName, uint8_t* outPartner, int* o
 }
 
 String animFilePath(int i)         { return "/anim_" + String(i) + ".bin"; }
+String photoFilePath(int i)        { return "/photo_" + String(i) + ".jpg"; }
 String scriptPath(char scr, int i) { return (scr == 'u' ? "/uscript_" : "/lscript_") + String(i) + ".txt"; }
 void saveAppsFS()     { File f = LittleFS.open("/apps.dat", "w");      if (f) { f.write((uint8_t*)&store, sizeof(store)); f.close(); } }
 void saveLayoutFS()   { File f = LittleFS.open("/layout.dat", "w");    if (f) { f.write((uint8_t*)&layout, sizeof(layout)); f.close(); } }
 void saveAnimIdxFS()  { File f = LittleFS.open("/anim_idx3.dat", "w"); if (f) { f.write((uint8_t*)&animIdx, sizeof(animIdx)); f.close(); } }
+void savePhotoIdxFS() { File f = LittleFS.open("/photo_idx.dat", "w"); if (f) { f.write((uint8_t*)&photoIdx, sizeof(photoIdx)); f.close(); } }
 void saveCodeMetaFS(char scr) { File f = LittleFS.open(scr == 'u' ? "/ucode_idx2.dat" : "/lcode_idx2.dat", "w"); if (f) { f.write((uint8_t*)(scr == 'u' ? &uCodeMeta : &lCodeMeta), sizeof(CodeMeta)); f.close(); } }
 void saveScriptFS(char scr, int i) { File f = LittleFS.open(scriptPath(scr, i), "w"); if (f) { f.print(scr == 'u' ? uScripts[i] : lScripts[i]); f.close(); } }
 void saveAnimSlotFS(int idx) { if (idx < 0 || idx >= MAX_SAVED_ANIMS) return; File f = LittleFS.open(animFilePath(idx), "w"); if (f) { f.write((uint8_t*)animBuf, sizeof(animBuf)); f.close(); } loadedAnimSlot = idx; }
@@ -502,6 +715,26 @@ bool loadAnimSlotFS(int idx) {
   if (f && f.size() == sizeof(animBuf)) { f.read((uint8_t*)animBuf, sizeof(animBuf)); f.close(); loadedAnimSlot = idx; return true; }
   if (f) f.close();
   return false;
+}
+
+uint8_t* loadFileBytes(const char* path, size_t* outLen) {
+  *outLen = 0;
+  File f = LittleFS.open(path, "r");
+  if (!f || f.size() == 0 || f.size() > 40960) { if (f) f.close(); return nullptr; }
+  size_t sz = f.size();
+  uint8_t* buf = (uint8_t*)malloc(sz);
+  if (!buf) { f.close(); return nullptr; }
+  f.read(buf, sz);
+  f.close();
+  *outLen = sz;
+  return buf;
+}
+
+void seedPhotoDefaults() {
+  photoIdx.magic = 0xB4;
+  memset(photoIdx.items, 0, sizeof(photoIdx.items));
+  for (int i = 0; i < MAX_PHOTOS; i++) photoIdx.items[i].partner = 255;
+  savePhotoIdxFS();
 }
 
 void seedCodeDefaults() {
@@ -562,13 +795,15 @@ void seedDefaults() {
   }
   saveAnimSlotFS(1);
   loadAnimSlotFS(0);
+  seedPhotoDefaults();
   seedCodeDefaults();
   seedDefaultSfx();
   seedDefaultVibe();
+  seedDefaultCal();
 }
 
 void loadFromFS() {
-  bool okA = false, okL = false, okI = false, okCU = false, okCL = false, okS = false, okV = false;
+  bool okA = false, okL = false, okI = false, okCU = false, okCL = false, okS = false, okV = false, okC = false, okP = false;
   if (LittleFS.exists("/apps.dat"))       { File f = LittleFS.open("/apps.dat", "r");       if (f && f.size() == sizeof(store))    { f.read((uint8_t*)&store, sizeof(store)); okA = (store.magic == 0xA6); } if (f) f.close(); }
   if (LittleFS.exists("/layout.dat"))     { File f = LittleFS.open("/layout.dat", "r");     if (f && f.size() == sizeof(layout))   { f.read((uint8_t*)&layout, sizeof(layout)); okL = (layout.magic == 0xBA); } if (f) f.close(); }
   if (LittleFS.exists("/anim_idx3.dat"))  { File f = LittleFS.open("/anim_idx3.dat", "r");  if (f && f.size() == sizeof(animIdx))  { f.read((uint8_t*)&animIdx, sizeof(animIdx)); okI = (animIdx.magic == 0xD3); } if (f) f.close(); }
@@ -576,6 +811,8 @@ void loadFromFS() {
   if (LittleFS.exists("/lcode_idx2.dat")) { File f = LittleFS.open("/lcode_idx2.dat", "r"); if (f && f.size() == sizeof(lCodeMeta)){ f.read((uint8_t*)&lCodeMeta, sizeof(lCodeMeta)); okCL = (lCodeMeta.magic == 0xE3); } if (f) f.close(); }
   if (LittleFS.exists("/sfx2.dat"))       { File f = LittleFS.open("/sfx2.dat", "r");       if (f && f.size() == sizeof(sfxStore)) { f.read((uint8_t*)&sfxStore, sizeof(sfxStore)); okS = (sfxStore.magic == 0xF2); } if (f) f.close(); }
   if (LittleFS.exists("/vibe.dat"))       { File f = LittleFS.open("/vibe.dat", "r");       if (f && f.size() == sizeof(vibeStore)){ f.read((uint8_t*)&vibeStore, sizeof(vibeStore)); okV = (vibeStore.magic == 0x71); } if (f) f.close(); }
+  if (LittleFS.exists("/cal2.dat"))       { File f = LittleFS.open("/cal2.dat", "r");       if (f && f.size() == sizeof(calStore)) { f.read((uint8_t*)&calStore, sizeof(calStore)); okC = (calStore.magic == 0xC2); } if (f) f.close(); }
+  if (LittleFS.exists("/photo_idx.dat"))  { File f = LittleFS.open("/photo_idx.dat", "r");  if (f && f.size() == sizeof(photoIdx)) { f.read((uint8_t*)&photoIdx, sizeof(photoIdx)); okP = (photoIdx.magic == 0xB4); } if (f) f.close(); }
 
   if (!okA || !okL || !okI) seedDefaults();
   else {
@@ -594,7 +831,11 @@ void loadFromFS() {
     if (!okS) seedDefaultSfx();
     if (!okV) seedDefaultVibe();
     else { vibeEnabled = vibeStore.enabled != 0; masterVibe = constrain((int)vibeStore.strength, 0, 100); }
+    if (!okC) seedDefaultCal();
+    if (!okP) seedPhotoDefaults();
   }
+  rebuildCalLut(0);
+  rebuildCalLut(1);
   loadVolFS();
   loadNameFS();
   for (int i = 0; i < MAX_CUSTOM_APPS; i++) resetCustomRuntime(i);
@@ -603,12 +844,11 @@ void loadFromFS() {
 // ================= DEVICE STATE =================
 int currentOri = 0;
 bool screenOn = true, needsFullRedraw = true, needsPartialRedraw = false;
-int lastDrawnDots = -1, themeIdx = 0;
+int themeIdx = 0;
 
 unsigned long lastSecondTick = 0;
 int clockHour = 20, clockMin = 0, clockSec = 0, clockDow = 3, clockDate = 9;
 bool ntpEnabled = false;
-int prevSecX = 120, prevSecY = 120, prevMinX = 120, prevMinY = 120, prevHrX = 120, prevHrY = 120;
 
 int pomoSetMinutes = 25, pomoBreakMinutes = 5, pomoSecondsLeft = 25 * 60;
 bool pomoIsBreak = false, pomoRunning = false;
@@ -621,10 +861,15 @@ bool breathRunning = false; int breathTick = 0;
 void setOrientation(int ori) {
   if (ori < 0 || ori > 2) return;
   currentOri = ori;
-  tft.setRotation(currentOri == 0 ? 2 : (currentOri == 1 ? 3 : 1));
-  int baseR2 = (currentOri == 0) ? 0 : (currentOri == 1 ? 1 : 3);
-  tft2.setRotation((baseR2 + TFT2_ROT_OFFSET) % 4);
-  if (layout.upper[currentOri] >= 18) { loadAnimSlotFS(layout.upper[currentOri] - 18); prevUpAnimFrame = -1; }
+  int r1 = (currentOri == 0 ? 2 : (currentOri == 1 ? 3 : 1));
+  tft.setRotation((r1 + TFT1_ROT_OFFSET) % 4);
+  int r2 = (currentOri == 0 ? 0 : (currentOri == 1 ? 1 : 3));
+  tft2.setRotation((r2 + TFT2_ROT_OFFSET) % 4);
+  spr2.setColorDepth(16);
+  spr2.setBuffer(lowerBuf, tft2.width(), tft2.height(), 16);
+  spr2.fillScreen(0xF800);
+  spr2BigEndian = (lowerBuf[0] == 0x00F8);
+  if (layout.upper[currentOri] >= 18 && layout.upper[currentOri] < 24) loadAnimSlotFS(layout.upper[currentOri] - 18);
   else if (layout.lower[currentOri] >= 8 && layout.lower[currentOri] < 14) loadAnimSlotFS(layout.lower[currentOri] - 8);
   needsFullRedraw = true;
   lowerNeedsFullRedraw = true;
@@ -638,18 +883,15 @@ uint16_t parseHex565(String hx) {
   hx.trim();
   if (hx.startsWith("#")) hx = hx.substring(1);
   uint32_t v = strtoul(hx.c_str(), NULL, 16);
-  return tft.color565((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+  return lgfx::color565((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
 }
 
-void drawThickHandTFT(int cx, int cy, float deg, int len, int w, uint16_t col) {
+void drawThickHand(UpperCanvas& uc, int cx, int cy, float deg, int len, float w, uint16_t col) {
   float rad = (deg - 90.0f) * PI / 180.0f;
   int x2 = cx + cos(rad) * len, y2 = cy + sin(rad) * len;
-  float px = -sin(rad), py = cos(rad);
-  for (int off = -(w / 2); off <= (w / 2); off++) {
-    tft.drawLine(cx + px * off, cy + py * off, x2 + px * off, y2 + py * off, col);
-  }
-  tft.drawLine(cx, cy, x2, y2, ST77XX_WHITE);
-  tft.fillCircle(cx, cy, 5, col);
+  uc.drawWideLine(cx, cy, x2, y2, w, col);
+  uc.drawLine(cx, cy, x2, y2, ST77XX_WHITE);
+  uc.fillSmoothCircle(cx, cy, 5, col);
 }
 
 void handleCodePillInput(int idx, int kind, int dir) {
@@ -710,13 +952,18 @@ void tickCodePills() {
   }
 }
 
-void drawProgressDots(float progress, uint16_t activeColor, bool forceRedraw);
+void drawProgressDots(UpperCanvas& uc, float progress, uint16_t activeColor) {
+  int totalDots = 36, activeDots = round(progress * totalDots);
+  for (int i = 0; i < totalDots; i++) {
+    float a = (i * 10.0f - 90.0f) * PI / 180.0f;
+    uc.fillSmoothCircle(120 + cos(a) * 102, 120 + sin(a) * 102, 3, (i < activeDots) ? activeColor : 0x2104);
+  }
+}
 
-void drawCodePill(int idx, bool full) {
+void drawCodePill(UpperCanvas& uc, int idx) {
   if (idx < 0 || idx >= uCodeMeta.count) return;
   String s = String(uScripts[idx]);
   uint16_t ringCol = ACCENT_COLORS[themeIdx]; float ringProg = clockSec / 60.0f; bool hasRing = false;
-  bool isComplexDial = (s.indexOf("THICKHAND") >= 0 || s.indexOf("SUBDIAL") >= 0);
 
   int pos = 0;
   while (pos < (int)s.length()) {
@@ -733,25 +980,18 @@ void drawCodePill(int idx, bool full) {
       }
     }
   }
-  if (full) {
-    tft.fillScreen(ST77XX_BLACK);
-    if (hasRing) { tft.drawCircle(120, 120, 118, 0x3186); tft.drawCircle(120, 120, 115, ringCol); }
-    lastDrawnDots = -1;
-    for (int i = 0; i < 4; i++) { prevHandX[i] = 120; prevHandY[i] = 120; }
-  }
-  if (hasRing) drawProgressDots(constrain(ringProg, 0.0f, 1.0f), ringCol, full);
-  if (!full && isComplexDial) {
-    tft.drawLine(120, 120, prevHandX[0], prevHandY[0], ST77XX_BLACK);
-    if (clockSec == 0) { tft.fillCircle(120, 120, 86, ST77XX_BLACK); full = true; }
+  if (hasRing) {
+    uc.fillArc(120, 120, 117, 119, 0, 360, 0x3186);
+    uc.fillArc(120, 120, 114, 116, 0, 360, ringCol);
+    drawProgressDots(uc, constrain(ringProg, 0.0f, 1.0f), ringCol);
   }
 
-  pos = 0; int handSlot = 0;
+  pos = 0;
   while (pos < (int)s.length()) {
     int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
     String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
     if (line.length() == 0 || line.startsWith("@") || line.startsWith("#")) continue;
     if (line.startsWith("TEXT ")) {
-      if (!full && isComplexDial && line.indexOf('{') < 0) continue;
       int q1 = line.indexOf('"'), q2 = line.lastIndexOf('"');
       if (q1 > 5 && q2 > q1) {
         String hdr = line.substring(5, q1); hdr.trim();
@@ -773,23 +1013,19 @@ void drawCodePill(int idx, bool full) {
           msg.replace("{MMSS}", bmm);
           msg.replace("{STATE}", uCodeRun[idx] ? "RUNNING" : "PAUSED");
           msg.replace("{BRIGHT}", String(map(currentBrightness, 0, 255, 0, 100)));
-          String pad = isComplexDial ? msg : (" " + msg + " ");
-          tft.setTextSize(sz); tft.setTextColor(col, ST77XX_BLACK);
-          tft.setCursor(x - (pad.length() * 3 * sz), y); tft.print(pad);
+          uc.setTextSize(sz); uc.setTextColor(col);
+          uc.setCursor(x - (msg.length() * 3 * sz), y); uc.print(msg);
         }
       }
-    } else if (line.startsWith("HAND ") && handSlot < 4) {
+    } else if (line.startsWith("HAND ")) {
       int s1 = line.indexOf(' ', 5), s2 = line.indexOf(' ', s1 + 1);
       if (s1 > 5 && s2 > s1) {
         String tp = line.substring(5, s1); int len = line.substring(s1 + 1, s2).toInt();
         uint16_t col = parseHex565(line.substring(s2 + 1));
-        tft.drawLine(120, 120, prevHandX[handSlot], prevHandY[handSlot], ST77XX_BLACK);
         float deg = (tp == "HH") ? ((clockHour % 12) + clockMin / 60.0f) * 30.0f : (tp == "MM" ? (clockMin + clockSec / 60.0f) * 6.0f : (tp == "SS" ? clockSec * 6.0f : (uCodeVal[idx] % 60) * 6.0f));
         float rad = (deg - 90.0f) * PI / 180.0f;
-        prevHandX[handSlot] = 120 + cos(rad) * len; prevHandY[handSlot] = 120 + sin(rad) * len;
-        tft.drawLine(120, 120, prevHandX[handSlot], prevHandY[handSlot], col);
-        tft.fillCircle(120, 120, 4, col);
-        handSlot++;
+        uc.drawWideLine(120, 120, 120 + cos(rad) * len, 120 + sin(rad) * len, 2.0f, col);
+        uc.fillSmoothCircle(120, 120, 4, col);
       }
     } else if (line.startsWith("THICKHAND ")) {
       int s1 = line.indexOf(' ', 10), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
@@ -797,9 +1033,9 @@ void drawCodePill(int idx, bool full) {
         String tp = line.substring(10, s1); int len = line.substring(s1 + 1, s2).toInt(), w = line.substring(s2 + 1, s3).toInt();
         uint16_t col = parseHex565(line.substring(s3 + 1));
         float deg = (tp == "HH") ? ((clockHour % 12) + clockMin / 60.0f) * 30.0f : ((clockMin + clockSec / 60.0f) * 6.0f);
-        drawThickHandTFT(120, 120, deg, len, w, col);
+        drawThickHand(uc, 120, 120, deg, len, (float)w, col);
       }
-    } else if (full) {
+    } else {
       int nums[6], nCnt = 0; String colStr = "#ffffff";
       int sp = line.indexOf(' '); String cmd = line.substring(0, sp), args = line.substring(sp + 1);
       int cur = 0;
@@ -811,47 +1047,47 @@ void drawCodePill(int idx, bool full) {
         cur = nx + 1;
       }
       uint16_t col = parseHex565(colStr);
-      if (cmd == "CIRCLE" && nCnt >= 3) tft.drawCircle(nums[0], nums[1], nums[2], col);
-      else if (cmd == "FILLCIRCLE" && nCnt >= 3) tft.fillCircle(nums[0], nums[1], nums[2], col);
-      else if (cmd == "RECT" && nCnt >= 4) tft.drawRect(nums[0], nums[1], nums[2], nums[3], col);
-      else if (cmd == "FILLRECT" && nCnt >= 4) tft.fillRect(nums[0], nums[1], nums[2], nums[3], col);
-      else if (cmd == "LINE" && nCnt >= 4) tft.drawLine(nums[0], nums[1], nums[2], nums[3], col);
+      if (cmd == "CIRCLE" && nCnt >= 3) uc.drawCircle(nums[0], nums[1], nums[2], col);
+      else if (cmd == "FILLCIRCLE" && nCnt >= 3) uc.fillSmoothCircle(nums[0], nums[1], nums[2], col);
+      else if (cmd == "RECT" && nCnt >= 4) uc.drawRect(nums[0], nums[1], nums[2], nums[3], col);
+      else if (cmd == "FILLRECT" && nCnt >= 4) uc.fillRect(nums[0], nums[1], nums[2], nums[3], col);
+      else if (cmd == "LINE" && nCnt >= 4) uc.drawLine(nums[0], nums[1], nums[2], nums[3], col);
       else if (cmd == "TICKS" && nCnt >= 5) {
         for (int i = 0; i < nums[4]; i++) {
           float a = (i * (360.0f / nums[4]) - 90.0f) * PI / 180.0f;
           int r1 = (i % 5 == 0) ? nums[2] - 2 : nums[2];
-          tft.drawLine(nums[0] + cos(a) * r1, nums[1] + sin(a) * r1, nums[0] + cos(a) * nums[3], nums[1] + sin(a) * nums[3], (i % 5 == 0) ? ST77XX_WHITE : col);
+          uc.drawLine(nums[0] + cos(a) * r1, nums[1] + sin(a) * r1, nums[0] + cos(a) * nums[3], nums[1] + sin(a) * nums[3], (i % 5 == 0) ? ST77XX_WHITE : col);
         }
       } else if (cmd == "CAPSULES" && nCnt >= 3) {
-        for (int h = 1; h < 12; h++) { float a = (h * 30.0f - 90.0f) * PI / 180.0f; tft.fillCircle(nums[0] + cos(a) * nums[2], nums[1] + sin(a) * nums[2], 4, col); }
+        for (int h = 1; h < 12; h++) { float a = (h * 30.0f - 90.0f) * PI / 180.0f; uc.fillSmoothCircle(nums[0] + cos(a) * nums[2], nums[1] + sin(a) * nums[2], 4, col); }
       } else if (cmd == "CROWN" && nCnt >= 2) {
         int cx = nums[0], cy = nums[1];
-        tft.fillTriangle(cx-8, cy+6, cx-10, cy-4, cx-3, cy+4, col);
-        tft.fillTriangle(cx-4, cy+6, cx, cy-7, cx+4, cy+6, col);
-        tft.fillTriangle(cx+3, cy+4, cx+10, cy-4, cx+8, cy+6, col);
-        tft.fillRect(cx-7, cy+5, 14, 3, col);
+        uc.fillTriangle(cx-8, cy+6, cx-10, cy-4, cx-3, cy+4, col);
+        uc.fillTriangle(cx-4, cy+6, cx, cy-7, cx+4, cy+6, col);
+        uc.fillTriangle(cx+3, cy+4, cx+10, cy-4, cx+8, cy+6, col);
+        uc.fillRect(cx-7, cy+5, 14, 3, col);
       } else if (cmd == "SUBDIAL" && nCnt >= 3) {
         int cx = nums[0], cy = nums[1], r = nums[2];
-        tft.drawCircle(cx, cy, r, col); tft.drawCircle(cx, cy, r - 7, 0x7BEF);
-        for (int k = 0; k < 8; k++) { float a = (k * 45.0f - 90.0f) * PI / 180.0f; tft.drawLine(cx + cos(a) * (r - 7), cy + sin(a) * (r - 7), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
+        uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 7, 0x7BEF);
+        for (int k = 0; k < 8; k++) { float a = (k * 45.0f - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 7), cy + sin(a) * (r - 7), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
       } else if (cmd == "DAYDIAL" && nCnt >= 3) {
         int cx = nums[0], cy = nums[1], r = nums[2];
-        tft.drawCircle(cx, cy, r, col); tft.drawCircle(cx, cy, r - 9, 0x7BEF);
-        for (int d = 0; d < 7; d++) { float a = (d * (360.0f / 7.0f) - 90.0f) * PI / 180.0f; tft.drawLine(cx + cos(a) * (r - 9), cy + sin(a) * (r - 9), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
+        uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 9, 0x7BEF);
+        for (int d = 0; d < 7; d++) { float a = (d * (360.0f / 7.0f) - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 9), cy + sin(a) * (r - 9), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
         float da = (clockDow * (360.0f / 7.0f) - 90.0f) * PI / 180.0f;
-        tft.drawLine(cx, cy, cx + cos(da) * (r - 11), cy + sin(da) * (r - 11), 0xF800);
-        tft.fillCircle(cx, cy, 3, col);
+        uc.drawWideLine(cx, cy, cx + cos(da) * (r - 11), cy + sin(da) * (r - 11), 2.0f, 0xF800);
+        uc.fillSmoothCircle(cx, cy, 3, col);
       } else if (cmd == "DATEBOX" && nCnt >= 4) {
-        tft.fillRoundRect(nums[0], nums[1], nums[2], nums[3], 3, ST77XX_BLACK);
-        tft.drawRoundRect(nums[0], nums[1], nums[2], nums[3], 3, col);
+        uc.fillRoundRect(nums[0], nums[1], nums[2], nums[3], 3, ST77XX_BLACK);
+        uc.drawRoundRect(nums[0], nums[1], nums[2], nums[3], 3, col);
         char db[4]; sprintf(db, "%02d", clockDate);
-        tft.setTextSize(1); tft.setTextColor(col, ST77XX_BLACK); tft.setCursor(nums[0] + 7, nums[1] + 5); tft.print(db);
+        uc.setTextSize(1); uc.setTextColor(col); uc.setCursor(nums[0] + 7, nums[1] + 5); uc.print(db);
       } else if (cmd == "BOLT" && nCnt >= 2) {
         int bx = nums[0], by = nums[1];
-        tft.drawLine(bx+1, by-4, bx-2, by, col); tft.drawLine(bx-2, by, bx+2, by, col); tft.drawLine(bx+2, by, bx-1, by+4, col);
+        uc.drawLine(bx+1, by-4, bx-2, by, col); uc.drawLine(bx-2, by, bx+2, by, col); uc.drawLine(bx+2, by, bx-1, by+4, col);
       } else if (cmd == "HEART" && nCnt >= 2) {
         int hx = nums[0], hy = nums[1];
-        tft.fillCircle(hx-2, hy-1, 2, col); tft.fillCircle(hx+2, hy-1, 2, col); tft.fillTriangle(hx-4, hy, hx+4, hy, hx, hy+4, col);
+        uc.fillCircle(hx-2, hy-1, 2, col); uc.fillCircle(hx+2, hy-1, 2, col); uc.fillTriangle(hx-4, hy, hx+4, hy, hx, hy+4, col);
       }
     }
   }
@@ -897,7 +1133,7 @@ void wheelClick() {
   }
   playSound(2);
   uint8_t p = activeUpperPill();
-  if (p <= 2) { themeIdx = (themeIdx + 1) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
+  if (p <= 2 || p >= 24) { themeIdx = (themeIdx + 1) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
   else if (p == 3) { pomoRunning = !pomoRunning; needsPartialRedraw = true; }
   else if (p == 4) { swRunning = !swRunning; needsPartialRedraw = true; }
   else if (p == 5) {
@@ -912,7 +1148,7 @@ void wheelClick() {
     else { custVal[ci] = (custVal[ci] < store.apps[ci].target) ? custVal[ci] + 1 : 0; if (custVal[ci] == store.apps[ci].target) playSound(3); needsPartialRedraw = true; }
   } else if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) {
     handleCodePillInput(p - 14, 1, 0);
-  } else if (p >= 18) {
+  } else if (p >= 18 && p < 24) {
     upAnimPlaying = !upAnimPlaying;
   }
 }
@@ -932,180 +1168,288 @@ void wheelHold() {
   } else {
     screenOn = !screenOn;
     setBacklightPWM(screenOn ? currentBrightness : 0);
-    if (screenOn) { prevUpAnimFrame = -1; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
+    if (screenOn) { needsFullRedraw = true; lowerNeedsFullRedraw = true; }
     else { tft.fillScreen(ST77XX_BLACK); tft2.fillScreen(ST77XX_BLACK); }
   }
 }
 
-// ================= UPPER & LOWER SCREEN RENDERERS =================
-void drawCircularBezel(uint16_t ringColor) { tft.drawCircle(120, 120, 118, 0x3186); tft.drawCircle(120, 120, 115, ringColor); }
-
-void drawProgressDots(float progress, uint16_t activeColor, bool forceRedraw) {
-  int totalDots = 36, activeDots = round(progress * totalDots);
-  if (!forceRedraw && activeDots == lastDrawnDots) return;
-  for (int i = 0; i < totalDots; i++) {
-    if (forceRedraw || (i < activeDots) != (i < lastDrawnDots)) {
-      float a = (i * 10.0f - 90.0f) * PI / 180.0f;
-      tft.fillCircle(120 + cos(a) * 102, 120 + sin(a) * 102, 3, (i < activeDots) ? activeColor : 0x2104);
-    }
-  }
-  lastDrawnDots = activeDots;
+// ================= CALIBRATION PATTERN RENDERERS =================
+uint16_t hsvTo565(float h, float s, float v) {
+  float c = v * s, x = c * (1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f)), m = v - c;
+  float r = 0, g = 0, b = 0;
+  if      (h < 60)  { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else              { r = c; b = x; }
+  return lgfx::color565((uint8_t)((r + m) * 255), (uint8_t)((g + m) * 255), (uint8_t)((b + m) * 255));
 }
 
-void drawSavedAnimOnRound(int slotIdx, int frameIdx, bool forceFull) {
+void drawCalPatternUpper(UpperCanvas& uc, int pat, const uint8_t* jpgData, size_t jpgLen) {
+  if (pat == 1) { // SMPTE Color Bars + 16-step grayscale
+    static const uint16_t bars[7] = {0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F};
+    for (int i = 0; i < 7; i++) uc.fillRect(i * 34, 0, 35, 165, bars[i]);
+    for (int g = 0; g < 16; g++) {
+      uint8_t v = g * 17;
+      uc.fillRect(g * 15, 165, 15, 75, lgfx::color565(v, v, v));
+    }
+    uc.setTextSize(1); uc.setTextColor(0x0000); uc.setCursor(76, 12); uc.print("UPPER CAL: BARS");
+  } else if (pat >= 2 && pat <= 6) {
+    static const uint16_t solids[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x2104}; // R, G, B, W, Gray 15%
+    uint16_t bg = solids[pat - 2];
+    uc.fillScreen(bg);
+    uc.setTextSize(1); uc.setTextColor(pat == 5 ? 0x0000 : 0xFFFF);
+    const char* lbl[5] = {"RED 100%", "GREEN 100%", "BLUE 100%", "WHITE 100%", "SHADOW 15% GRAY"};
+    uc.setCursor(76, 114); uc.print(lbl[pat - 2]);
+  } else if (pat == 7) { // Smooth Color Wheel + Gradient
+    for (int y = uc.oy; y < uc.oy + 80; y++) {
+      for (int x = 0; x < 240; x += 2) {
+        uint16_t col;
+        if (y < 185) {
+          float dx = x - 120, dy = y - 92, dist = sqrtf(dx * dx + dy * dy);
+          if (dist < 82) {
+            float ang = fmodf(atan2f(dy, dx) * 180.0f / PI + 360.0f, 360.0f);
+            col = hsvTo565(ang, dist / 82.0f, 1.0f);
+          } else col = 0x0000;
+        } else {
+          uint8_t v = (x * 255) / 239;
+          col = (y < 212) ? lgfx::color565(v, (uint8_t)(v * 0.6f), 0) : lgfx::color565(0, (uint8_t)(v * 0.8f), v);
+        }
+        uc.fillRect(x, y, 2, 1, col);
+      }
+    }
+  } else if (pat == 8) { // Alignment Grid & Safe Rings
+    for (int x = 0; x < 240; x += 20) uc.drawLine(x, 0, x, 240, 0x3186);
+    for (int y = 0; y < 240; y += 20) uc.drawLine(0, y, 240, y, 0x3186);
+    uc.drawLine(120, 0, 120, 240, 0x07FF);
+    uc.drawLine(0, 120, 240, 120, 0x07FF);
+    uc.drawCircle(120, 120, 118, 0xF800);
+    uc.drawCircle(120, 120, 100, 0x07E0);
+    uc.setTextSize(1); uc.setTextColor(0xFFFF); uc.setCursor(76, 48); uc.print("240x240 SAFE RING");
+  } else { // Pattern 9: Uploaded Test Image OR Rich Procedural Test Card
+    if (jpgData && jpgLen > 0) {
+      uc.drawJpgMem(jpgData, jpgLen, 0, 0);
+    } else {
+      // Procedural sunset + skin/color/shadow test scene
+      for (int y = uc.oy; y < uc.oy + 80; y++) {
+        uint16_t bg = (y < 140) ? lgfx::color565(25 + y, 40 + y / 2, 130 - y / 2) : lgfx::color565(20, 22, 28);
+        uc.fillRect(0, y, 240, 1, bg);
+      }
+      uc.fillSmoothCircle(120, 96, 44, lgfx::color565(245, 194, 158)); // warm skin-tone sphere
+      uc.fillSmoothCircle(104, 80, 12, lgfx::color565(255, 232, 214)); // highlight
+      uc.fillRect(36, 158, 38, 28, 0xFD20);
+      uc.fillRect(80, 158, 38, 28, 0x07FF);
+      uc.fillRect(124, 158, 38, 28, 0xF81F);
+      uc.fillRect(168, 158, 38, 28, 0x07E0);
+      uc.drawCircle(120, 120, 114, 0x3186);
+      uc.setTextSize(1); uc.setTextColor(0xFFFF); uc.setCursor(74, 200); uc.print("TEST IMAGE CARD");
+    }
+  }
+}
+
+void drawCalPatternLower(int pat) {
+  int W = spr2.width(), H = spr2.height();
+  if (pat == 1) {
+    static const uint16_t bars[7] = {0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F};
+    int bw = max(1, W / 7);
+    for (int i = 0; i < 7; i++) spr2.fillRect(i * bw, 0, bw + 1, (H * 2) / 3, bars[i]);
+    for (int g = 0; g < 8; g++) {
+      uint8_t v = g * 36;
+      spr2.fillRect((g * W) / 8, (H * 2) / 3, W / 8 + 1, H / 3 + 1, lgfx::color565(v, v, v));
+    }
+  } else if (pat >= 2 && pat <= 6) {
+    static const uint16_t solids[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x2104};
+    spr2.fillScreen(solids[pat - 2]);
+  } else if (pat == 7) {
+    for (int y = 0; y < H; y += 2) {
+      for (int x = 0; x < W; x += 2) {
+        float h = ((float)x / W) * 360.0f;
+        float v = 1.0f - ((float)y / H) * 0.7f;
+        spr2.fillRect(x, y, 2, 2, hsvTo565(h, 1.0f, v));
+      }
+    }
+  } else if (pat == 8) {
+    bool land = (currentOri != 0);
+    int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+    int ox = land ? 0 : 19, oy = land ? 19 : 0;
+    for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) {
+      uint16_t c = ((x == 0 || x == maxX - 1 || y == 0 || y == maxY - 1)) ? 0xF800 : (((x + y) & 1) ? 0x07FF : 0x2104);
+      spr2.fillRect(ox + x * 5, oy + y * 5, 4, 4, c);
+    }
+  } else { // Pattern 9: Rich test card for Lower screen
+    for (int y = 0; y < H; y++) spr2.fillRect(0, y, W, 1, lgfx::color565(30 + (y * 160) / H, 20, 140 - (y * 100) / H));
+    spr2.fillSmoothCircle(W / 2, H / 2 - 14, 24, lgfx::color565(245, 194, 158));
+    spr2.fillRect(10, H - 30, 24, 18, 0xFD20);
+    spr2.fillRect(40, H - 30, 24, 18, 0x07FF);
+    spr2.fillRect(70, H - 30, 24, 18, 0xF81F);
+    spr2.fillRect(100, H - 30, 20, 18, 0x07E0);
+  }
+}
+
+// ================= UPPER & LOWER SCREEN RENDERERS =================
+void drawCircularBezel(UpperCanvas& uc, uint16_t ringColor) {
+  uc.fillArc(120, 120, 117, 119, 0, 360, 0x3186);
+  uc.fillArc(120, 120, 114, 116, 0, 360, ringColor);
+}
+
+void drawSavedAnimOnRound(UpperCanvas& uc, int slotIdx, int frameIdx) {
   if (!loadAnimSlotFS(slotIdx)) return;
   bool is24 = (animIdx.items[slotIdx].target == 1);
   int W = is24 ? 24 : 18, H = is24 ? 24 : 32;
   int ox = is24 ? 0 : 57, oy = is24 ? 0 : 8, sz = is24 ? 10 : 7;
   for (int r = 0; r < H; r++) for (int c = 0; c < W; c++) {
-    int i = r * W + c;
-    uint16_t col = animBuf[frameIdx][i];
-    if (forceFull || prevUpAnimFrame < 0 || col != animBuf[prevUpAnimFrame][i]) {
-      tft.fillRect(ox + c * sz, oy + r * sz, sz, sz, col);
-    }
+    uint16_t col = animBuf[frameIdx][r * W + c];
+    if (col > 0) uc.fillRect(ox + c * sz, oy + r * sz, sz, sz, col);
   }
-  prevUpAnimFrame = frameIdx;
 }
 
-void drawUpperUI(bool full) {
-  if (!screenOn) return;
-  uint8_t p = activeUpperPill();
-  if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) { drawCodePill(p - 14, full); return; }
-  if (p >= 18 && (p - 18) < animIdx.count) {
-    int ai = p - 18;
-    if (full) { tft.fillScreen(ST77XX_BLACK); prevUpAnimFrame = -1; upAnimFrame = 0; }
-    drawSavedAnimOnRound(ai, upAnimFrame % max(1, (int)animIdx.items[ai].len), full);
+void drawUpperPass(UpperCanvas& uc, const uint8_t* jpgData, size_t jpgLen) {
+  uc.fillScreen(ST77XX_BLACK);
+  if (calPattern > 0 && (calTarget == 0 || calTarget == 2)) {
+    drawCalPatternUpper(uc, calPattern, jpgData, jpgLen);
     return;
   }
 
-  uint16_t accent = ACCENT_COLORS[themeIdx];
-  if (p >= 8 && p < 14 && (p - 8) < store.count) {
-    accent = PIX_PALETTE[store.apps[p - 8].colorIdx & 0x07];
-    if (accent == 0) accent = 0xFD20;
-  }
-  if (full) {
-    tft.fillScreen(ST77XX_BLACK);
-    drawCircularBezel((p == 3 && pomoIsBreak) ? 0x07FF : accent);
-    lastDrawnDots = -1;
-    prevSecX = 120; prevSecY = 120; prevMinX = 120; prevMinY = 120; prevHrX = 120; prevHrY = 120;
-  }
-
-  if (p == 0) {
-    if (full) {
-      tft.setTextSize(1); tft.setTextColor(accent, ST77XX_BLACK); tft.setCursor(86, 48); tft.print("DESK CLOCK");
-      tft.fillRoundRect(82, 152, 24, 16, 6, accent); tft.fillRoundRect(134, 152, 24, 16, 6, accent);
-      tft.fillCircle(94, 160, 4, ST77XX_BLACK); tft.fillCircle(146, 160, 4, ST77XX_BLACK);
+  uint8_t p = activeUpperPill();
+  if (p >= 24 && p < 27 && jpgData && jpgLen > 0) {
+    uc.drawJpgMem(jpgData, jpgLen, 0, 0);
+  } else if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) {
+    drawCodePill(uc, p - 14);
+  } else if (p >= 18 && p < 24 && (p - 18) < animIdx.count) {
+    int ai = p - 18;
+    drawSavedAnimOnRound(uc, ai, upAnimFrame % max(1, (int)animIdx.items[ai].len));
+  } else {
+    uint16_t accent = ACCENT_COLORS[themeIdx];
+    if (p >= 8 && p < 14 && (p - 8) < store.count) {
+      accent = PIX_PALETTE[store.apps[p - 8].colorIdx & 0x07];
+      if (accent == 0) accent = 0xFD20;
     }
-    char buf[10]; sprintf(buf, "%02d:%02d", clockHour, clockMin);
-    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(62, 90); tft.print(buf);
-    char sb[5]; sprintf(sb, ":%02d", clockSec);
-    tft.setTextSize(2); tft.setTextColor(accent, ST77XX_BLACK); tft.setCursor(102, 126); tft.print(sb);
-    drawProgressDots(clockSec / 60.0f, accent, full);
-  } else if (p == 1) {
-    if (full) {
+    drawCircularBezel(uc, (p == 3 && pomoIsBreak) ? 0x07FF : accent);
+
+    if (p == 0) {
+      uc.setTextSize(1); uc.setTextColor(accent); uc.setCursor(86, 48); uc.print("DESK CLOCK");
+      uc.fillRoundRect(82, 152, 24, 16, 6, accent); uc.fillRoundRect(134, 152, 24, 16, 6, accent);
+      uc.fillSmoothCircle(94, 160, 4, ST77XX_BLACK); uc.fillSmoothCircle(146, 160, 4, ST77XX_BLACK);
+      char buf[10]; sprintf(buf, "%02d:%02d", clockHour, clockMin);
+      uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(62, 90); uc.print(buf);
+      char sb[5]; sprintf(sb, ":%02d", clockSec);
+      uc.setTextSize(2); uc.setTextColor(accent); uc.setCursor(102, 126); uc.print(sb);
+      drawProgressDots(uc, clockSec / 60.0f, accent);
+    } else if (p == 1) {
       for (int h = 0; h < 12; h++) {
         float a = (h * 30.0f - 90.0f) * PI / 180.0f;
-        tft.drawLine(120 + cos(a)*90, 120 + sin(a)*90, 120 + cos(a)*100, 120 + sin(a)*100, (h % 3 == 0) ? accent : 0x7BEF);
+        uc.drawWideLine(120 + cos(a)*89, 120 + sin(a)*89, 120 + cos(a)*100, 120 + sin(a)*100, (h % 3 == 0) ? 2.5f : 1.5f, (h % 3 == 0) ? accent : 0x7BEF);
       }
-    }
-    tft.drawLine(120, 120, prevHrX, prevHrY, ST77XX_BLACK);
-    tft.drawLine(120, 120, prevMinX, prevMinY, ST77XX_BLACK);
-    tft.drawLine(120, 120, prevSecX, prevSecY, ST77XX_BLACK);
-    float ha = (((clockHour % 12) + clockMin / 60.0f) * 30.0f - 90.0f) * PI / 180.0f;
-    float ma = ((clockMin + clockSec / 60.0f) * 6.0f - 90.0f) * PI / 180.0f;
-    float sa = (clockSec * 6.0f - 90.0f) * PI / 180.0f;
-    prevHrX = 120 + cos(ha)*48;  prevHrY = 120 + sin(ha)*48;
-    prevMinX = 120 + cos(ma)*74; prevMinY = 120 + sin(ma)*74;
-    prevSecX = 120 + cos(sa)*84; prevSecY = 120 + sin(sa)*84;
-    tft.drawLine(120, 120, prevHrX, prevHrY, ST77XX_WHITE);
-    tft.drawLine(120, 120, prevMinX, prevMinY, 0xBDF7);
-    tft.drawLine(120, 120, prevSecX, prevSecY, accent);
-    tft.fillCircle(120, 120, 5, accent);
-  } else if (p == 2) {
-    if (full && loadAnimSlotFS(0)) {
-      for (int r = 10; r < 22; r++) for (int c = 4; c < 14; c++) {
-        uint16_t col = animBuf[0][r * 18 + c];
-        tft.fillRoundRect(75 + (c - 4) * 9, 96 + (r - 10) * 9, 7, 7, 1, col == 0 ? 0x1082 : col);
+      float ha = (((clockHour % 12) + clockMin / 60.0f) * 30.0f - 90.0f) * PI / 180.0f;
+      float ma = ((clockMin + clockSec / 60.0f) * 6.0f - 90.0f) * PI / 180.0f;
+      float sa = (clockSec * 6.0f - 90.0f) * PI / 180.0f;
+      uc.drawWideLine(120, 120, 120 + cos(ha)*48, 120 + sin(ha)*48, 4.0f, ST77XX_WHITE);
+      uc.drawWideLine(120, 120, 120 + cos(ma)*74, 120 + sin(ma)*74, 3.0f, 0xBDF7);
+      uc.drawWideLine(120, 120, 120 + cos(sa)*84, 120 + sin(sa)*84, 1.8f, accent);
+      uc.fillSmoothCircle(120, 120, 5, accent);
+    } else if (p == 2) {
+      if (loadAnimSlotFS(0)) {
+        for (int r = 10; r < 22; r++) for (int c = 4; c < 14; c++) {
+          uint16_t col = animBuf[0][r * 18 + c];
+          uc.fillRoundRect(75 + (c - 4) * 9, 96 + (r - 10) * 9, 7, 7, 1, col == 0 ? 0x1082 : col);
+        }
       }
-    }
-    char buf[10]; sprintf(buf, "%02d:%02d", clockHour, clockMin);
-    tft.setTextSize(3); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(76, 54); tft.print(buf);
-    drawProgressDots(clockSec / 60.0f, accent, full);
-  } else if (p == 3) {
-    uint16_t mc = pomoIsBreak ? 0x07FF : accent;
-    if (full) {
-      tft.setTextSize(2); tft.setTextColor(mc, ST77XX_BLACK);
-      tft.setCursor(pomoIsBreak ? 62 : 74, 52); tft.print(pomoIsBreak ? "BREAK TIME" : " POMODORO ");
-    }
-    char buf[10]; sprintf(buf, "%02d:%02d", pomoSecondsLeft / 60, pomoSecondsLeft % 60);
-    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(62, 98); tft.print(buf);
-    tft.setTextSize(2); tft.setTextColor(pomoRunning ? 0x07E0 : 0xFD20, ST77XX_BLACK); tft.setCursor(74, 150);
-    tft.print(pomoRunning ? (pomoIsBreak ? " RELAXING " : " FOCUSING ") : "  PAUSED  ");
-    drawProgressDots((float)pomoSecondsLeft / ((pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60), mc, full);
-  } else if (p == 4) {
-    if (full) { tft.setTextSize(2); tft.setTextColor(accent, ST77XX_BLACK); tft.setCursor(66, 52); tft.print("STOPWATCH"); }
-    char buf[10]; sprintf(buf, "%02d:%02d", swSeconds / 60, swSeconds % 60);
-    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(62, 98); tft.print(buf);
-    tft.setTextSize(2); tft.setTextColor(swRunning ? 0x07FF : 0xBDF7, ST77XX_BLACK); tft.setCursor(74, 150);
-    tft.print(swRunning ? " RUNNING  " : "  READY   ");
-    drawProgressDots((swSeconds % 60) / 60.0f, accent, full);
-  } else if (p == 5) {
-    if (full) {
-      tft.drawLine(30, 120, 210, 120, accent);
-      tft.setTextSize(1); tft.setTextColor(0xBDF7, ST77XX_BLACK);
-      tft.setCursor(104, 42); tft.print("WHITE"); tft.setCursor(104, 134); tft.print("BLACK");
-    }
-    tft.fillCircle(58, 74, 6, (chessTurn == 0 && chessRunning) ? 0x07E0 : 0x2104);
-    tft.fillCircle(58, 166, 6, (chessTurn == 1 && chessRunning) ? 0x07E0 : 0x2104);
-    char wb[10], bb[10];
-    sprintf(wb, "%02d:%02d", chessWhiteSec / 60, chessWhiteSec % 60);
-    sprintf(bb, "%02d:%02d", chessBlackSec / 60, chessBlackSec % 60);
-    tft.setTextSize(3);
-    tft.setTextColor(chessTurn == 0 ? ST77XX_WHITE : 0x7BEF, ST77XX_BLACK); tft.setCursor(76, 64); tft.print(wb);
-    tft.setTextColor(chessTurn == 1 ? ST77XX_WHITE : 0x7BEF, ST77XX_BLACK); tft.setCursor(76, 156); tft.print(bb);
-    if (chessTimeUp) { tft.setTextSize(2); tft.setTextColor(0xF800, ST77XX_BLACK); tft.setCursor(72, 102); tft.print("TIME UP!"); }
-  } else if (p == 6) {
-    if (full) { tft.setTextSize(2); tft.setTextColor(0xFFE0, ST77XX_BLACK); tft.setCursor(66, 52); tft.print("EGG TIMER"); }
-    char buf[10]; sprintf(buf, "%02d:%02d", eggSecondsLeft / 60, eggSecondsLeft % 60);
-    tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(62, 98); tft.print(buf);
-    tft.setTextSize(2); tft.setTextColor(eggRunning ? 0x07E0 : 0xFFE0, ST77XX_BLACK); tft.setCursor(74, 150);
-    tft.print(eggRunning ? " BOILING  " : "  READY   ");
-    drawProgressDots((float)eggSecondsLeft / (eggSetMinutes * 60), 0xFFE0, full);
-  } else if (p == 7) {
-    if (!breathRunning) {
-      if (full) {
-        tft.setTextSize(2); tft.setTextColor(0x07FF, ST77XX_BLACK); tft.setCursor(54, 72); tft.print("BOX BREATHE");
-        tft.setTextSize(1); tft.setTextColor(0xBDF7, ST77XX_BLACK);
-        tft.setCursor(66, 120); tft.print("4s In - 4s Hold"); tft.setCursor(64, 136); tft.print("4s Out - 4s Hold");
-        tft.setTextColor(accent, ST77XX_BLACK); tft.setCursor(70, 165); tft.print("Click to Start");
+      char buf[10]; sprintf(buf, "%02d:%02d", clockHour, clockMin);
+      uc.setTextSize(3); uc.setTextColor(ST77XX_WHITE); uc.setCursor(76, 54); uc.print(buf);
+      drawProgressDots(uc, clockSec / 60.0f, accent);
+    } else if (p == 3) {
+      uint16_t mc = pomoIsBreak ? 0x07FF : accent;
+      uc.setTextSize(2); uc.setTextColor(mc); uc.setCursor(pomoIsBreak ? 62 : 74, 52); uc.print(pomoIsBreak ? "BREAK TIME" : " POMODORO ");
+      char buf[10]; sprintf(buf, "%02d:%02d", pomoSecondsLeft / 60, pomoSecondsLeft % 60);
+      uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(62, 98); uc.print(buf);
+      uc.setTextSize(2); uc.setTextColor(pomoRunning ? 0x07E0 : 0xFD20); uc.setCursor(74, 150);
+      uc.print(pomoRunning ? (pomoIsBreak ? " RELAXING " : " FOCUSING ") : "  PAUSED  ");
+      drawProgressDots(uc, (float)pomoSecondsLeft / max(1, (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60), mc);
+    } else if (p == 4) {
+      uc.setTextSize(2); uc.setTextColor(accent); uc.setCursor(66, 52); uc.print("STOPWATCH");
+      char buf[10]; sprintf(buf, "%02d:%02d", swSeconds / 60, swSeconds % 60);
+      uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(62, 98); uc.print(buf);
+      uc.setTextSize(2); uc.setTextColor(swRunning ? 0x07FF : 0xBDF7); uc.setCursor(74, 150);
+      uc.print(swRunning ? " RUNNING  " : "  READY   ");
+      drawProgressDots(uc, (swSeconds % 60) / 60.0f, accent);
+    } else if (p == 5) {
+      uc.drawWideLine(30, 120, 210, 120, 2.0f, accent);
+      uc.setTextSize(1); uc.setTextColor(0xBDF7); uc.setCursor(104, 42); uc.print("WHITE"); uc.setCursor(104, 134); uc.print("BLACK");
+      uc.fillSmoothCircle(58, 74, 6, (chessTurn == 0 && chessRunning) ? 0x07E0 : 0x2104);
+      uc.fillSmoothCircle(58, 166, 6, (chessTurn == 1 && chessRunning) ? 0x07E0 : 0x2104);
+      char wb[10], bb[10]; sprintf(wb, "%02d:%02d", chessWhiteSec / 60, chessWhiteSec % 60); sprintf(bb, "%02d:%02d", chessBlackSec / 60, chessBlackSec % 60);
+      uc.setTextSize(3); uc.setTextColor(chessTurn == 0 ? ST77XX_WHITE : 0x7BEF); uc.setCursor(76, 64); uc.print(wb);
+      uc.setTextColor(chessTurn == 1 ? ST77XX_WHITE : 0x7BEF); uc.setCursor(76, 156); uc.print(bb);
+      if (chessTimeUp) { uc.setTextSize(2); uc.setTextColor(0xF800); uc.setCursor(72, 102); uc.print("TIME UP!"); }
+    } else if (p == 6) {
+      uc.setTextSize(2); uc.setTextColor(0xFFE0); uc.setCursor(66, 52); uc.print("EGG TIMER");
+      char buf[10]; sprintf(buf, "%02d:%02d", eggSecondsLeft / 60, eggSecondsLeft % 60);
+      uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(62, 98); uc.print(buf);
+      uc.setTextSize(2); uc.setTextColor(eggRunning ? 0x07E0 : 0xFFE0); uc.setCursor(74, 150);
+      uc.print(eggRunning ? " BOILING  " : "  READY   ");
+      drawProgressDots(uc, (float)eggSecondsLeft / max(1, eggSetMinutes * 60), 0xFFE0);
+    } else if (p == 7) {
+      if (!breathRunning) {
+        uc.setTextSize(2); uc.setTextColor(0x07FF); uc.setCursor(54, 72); uc.print("BOX BREATHE");
+        uc.setTextSize(1); uc.setTextColor(0xBDF7); uc.setCursor(66, 120); uc.print("4s In - 4s Hold"); uc.setCursor(64, 136); uc.print("4s Out - 4s Hold");
+        uc.setTextColor(accent); uc.setCursor(70, 165); uc.print("Click to Start");
+      } else {
+        int ph = breathTick / 4, st = breathTick % 4;
+        int r = ph == 0 ? 28 + (st + 1) * 10 : ph == 1 ? 68 : ph == 2 ? 68 - (st + 1) * 10 : 28;
+        const char* lbl = ph == 0 ? "INHALE" : ph == 2 ? "EXHALE" : "HOLD";
+        uint16_t bc = ph == 0 ? 0x07E0 : ph == 1 ? 0xFD20 : ph == 2 ? 0x07FF : 0xF81F;
+        uc.fillArc(120, 120, r - 3, r, 0, 360, bc);
+        uc.setTextSize(2); uc.setTextColor(ST77XX_WHITE); uc.setCursor(120 - strlen(lbl) * 6, 112); uc.print(lbl);
       }
-    } else {
-      int ph = breathTick / 4, st = breathTick % 4;
-      int r = ph == 0 ? 28 + (st + 1) * 10 : ph == 1 ? 68 : ph == 2 ? 68 - (st + 1) * 10 : 28;
-      const char* lbl = ph == 0 ? "INHALE" : ph == 2 ? "EXHALE" : "HOLD";
-      uint16_t bc = ph == 0 ? 0x07E0 : ph == 1 ? 0xFD20 : ph == 2 ? 0x07FF : 0xF81F;
-      tft.fillCircle(120, 120, 74, ST77XX_BLACK);
-      tft.drawCircle(120, 120, r, bc); tft.drawCircle(120, 120, r - 2, bc);
-      tft.setTextSize(2); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-      tft.setCursor(120 - strlen(lbl) * 6, 112); tft.print(lbl);
-    }
-  } else if (p >= 8 && p < 14 && (p - 8) < store.count) {
-    int ci = p - 8; CustomApp& ca = store.apps[ci];
-    if (full) { tft.setTextSize(2); tft.setTextColor(accent, ST77XX_BLACK); tft.setCursor(120 - strlen(ca.name) * 6, 52); tft.print(ca.name); }
-    if (ca.type == 0) {
-      char buf[10]; sprintf(buf, "%02d:%02d", custVal[ci] / 60, custVal[ci] % 60);
-      tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(62, 98); tft.print(buf);
-      tft.setTextSize(2); tft.setTextColor(custRun[ci] ? 0x07E0 : accent, ST77XX_BLACK); tft.setCursor(74, 150);
-      tft.print(custRun[ci] ? " RUNNING  " : "  PAUSED  ");
-      drawProgressDots((float)custVal[ci] / max(1, ca.target * 60), accent, full);
-    } else {
-      char buf[12]; sprintf(buf, " %d/%d ", custVal[ci], ca.target);
-      tft.setTextSize(4); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK); tft.setCursor(120 - strlen(buf) * 12, 98); tft.print(buf);
-      tft.setTextSize(2); tft.setTextColor(custVal[ci] >= ca.target ? 0x07E0 : accent, ST77XX_BLACK); tft.setCursor(72, 150);
-      tft.print(custVal[ci] >= ca.target ? "COMPLETE!" : " CLICK +1 ");
-      drawProgressDots((float)custVal[ci] / max(1, (int)ca.target), accent, full);
+    } else if (p >= 8 && p < 14 && (p - 8) < store.count) {
+      int ci = p - 8; CustomApp& ca = store.apps[ci];
+      uc.setTextSize(2); uc.setTextColor(accent); uc.setCursor(120 - strlen(ca.name) * 6, 52); uc.print(ca.name);
+      if (ca.type == 0) {
+        char buf[10]; sprintf(buf, "%02d:%02d", custVal[ci] / 60, custVal[ci] % 60);
+        uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(62, 98); uc.print(buf);
+        uc.setTextSize(2); uc.setTextColor(custRun[ci] ? 0x07E0 : accent); uc.setCursor(74, 150);
+        uc.print(custRun[ci] ? " RUNNING  " : "  PAUSED  ");
+        drawProgressDots(uc, (float)custVal[ci] / max(1, ca.target * 60), accent);
+      } else {
+        char buf[12]; sprintf(buf, " %d/%d ", custVal[ci], ca.target);
+        uc.setTextSize(4); uc.setTextColor(ST77XX_WHITE); uc.setCursor(120 - strlen(buf) * 12, 98); uc.print(buf);
+        uc.setTextSize(2); uc.setTextColor(custVal[ci] >= ca.target ? 0x07E0 : accent); uc.setCursor(72, 150);
+        uc.print(custVal[ci] >= ca.target ? "COMPLETE!" : " CLICK +1 ");
+        drawProgressDots(uc, (float)custVal[ci] / max(1, (int)ca.target), accent);
+      }
     }
   }
+
+  if (volOsdActive) {
+    uc.fillRoundRect(42, 86, 156, 68, 10, ST77XX_BLACK);
+    uc.drawRoundRect(42, 86, 156, 68, 10, 0xFD20);
+    char vb[14]; sprintf(vb, "VOL: %d%%", masterVol);
+    uc.setTextSize(2); uc.setTextColor(ST77XX_WHITE); uc.setCursor(120 - strlen(vb) * 6, 98); uc.print(vb);
+    uc.drawRect(56, 126, 128, 14, 0x7BEF);
+    int fw = map(masterVol, 0, 100, 0, 124);
+    if (fw > 0) uc.fillRect(58, 128, fw, 10, 0xFD20);
+  }
+}
+
+void drawUpperUI() {
+  if (!screenOn) return;
+  uint8_t* jpgData = nullptr; size_t jpgLen = 0;
+  uint8_t p = activeUpperPill();
+  if (calPattern == 9 && (calTarget == 0 || calTarget == 2)) jpgData = loadFileBytes("/cal_img.jpg", &jpgLen);
+  else if (calPattern == 0 && p >= 24 && p < 27 && photoIdx.items[p - 24].valid) jpgData = loadFileBytes(photoFilePath(p - 24).c_str(), &jpgLen);
+
+  tft.startWrite();
+  for (int band = 0; band < 3; band++) {
+    int16_t oy = band * 80;
+    UpperCanvas uc(&spr1, oy);
+    drawUpperPass(uc, jpgData, jpgLen);
+    applyCalToSprite(spr1, 0, spr1BigEndian);
+    spr1.pushSprite(0, oy);
+    tft.waitDMA();
+  }
+  tft.endWrite();
+  if (jpgData) free(jpgData);
 }
 
 void matDrawDigit(int dIdx, int ox, int oy, uint16_t col, int maxX, int maxY) {
@@ -1122,195 +1466,176 @@ void matDrawDigit(int dIdx, int ox, int oy, uint16_t col, int maxX, int maxY) {
   }
 }
 
-void drawLowerUI(bool forceFull) {
+void drawLowerUI() {
   if (!screenOn) return;
-  uint8_t lp = activeLowerPill();
-  bool land = (currentOri != 0);
-  int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
-  uint16_t accent = ACCENT_COLORS[themeIdx];
+  spr2.fillScreen(ST77XX_BLACK);
 
-  if (forceFull) {
-    tft2.fillScreen(ST77XX_BLACK);
-    memset(prevMatBuf, 0xAA, sizeof(prevMatBuf));
-  }
+  if (calPattern > 0 && (calTarget == 1 || calTarget == 2)) {
+    drawCalPatternLower(calPattern);
+  } else {
+    uint8_t lp = activeLowerPill();
+    bool land = (currentOri != 0);
+    int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+    uint16_t accent = ACCENT_COLORS[themeIdx];
 
-  if (lp >= 8 && lp < 14 && (lp - 8) < animIdx.count) {
-    int ai = lp - 8;
-    if (loadAnimSlotFS(ai)) {
+    if (lp >= 8 && lp < 14 && (lp - 8) < animIdx.count && loadAnimSlotFS(lp - 8)) {
+      int ai = lp - 8;
       int f = loAnimFrame % max(1, (int)animIdx.items[ai].len);
       int sz = land ? 3 : 5, bl = land ? 2 : 4, ox = land ? 53 : 19, oy = land ? 16 : 0;
       for (int r = 0; r < 32; r++) for (int c = 0; c < 18; c++) {
         uint16_t col = animBuf[f][r * 18 + c];
-        uint16_t dc = (col == 0) ? 0x1082 : col;
-        if (forceFull || prevMatBuf[r][c] != dc) {
-          tft2.fillRect(ox + c * sz, oy + r * sz, bl, bl, dc);
-          prevMatBuf[r][c] = dc;
-        }
+        spr2.fillRect(ox + c * sz, oy + r * sz, bl, bl, col == 0 ? 0x1082 : col);
       }
-    }
-    return;
-  }
+    } else {
+      for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = 0x1082;
 
-  for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = 0x1082;
+      if (lp >= 14 && (lp - 14) < lCodeMeta.count) {
+        String s = String(lScripts[lp - 14]);
+        uint8_t up = activeUpperPill();
+        int uVal = (up >= 14 && up < 18 && (up - 14) < uCodeMeta.count) ? uCodeVal[up - 14] : clockSec;
+        int pos = 0;
+        while (pos < (int)s.length()) {
+          int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
+          String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
+          if (line.length() == 0 || line.startsWith("@") || line.startsWith("#")) continue;
+          int sp = line.indexOf(' ');
+          String cmd = (sp > 0) ? line.substring(0, sp) : line;
+          int lsp = line.lastIndexOf(' ');
+          uint16_t col = (lsp > 0 && line.charAt(lsp + 1) == '#') ? parseHex565(line.substring(lsp + 1)) : accent;
 
-  if (lp >= 14 && (lp - 14) < lCodeMeta.count) {
-    String s = String(lScripts[lp - 14]);
-    uint8_t up = activeUpperPill();
-    int uVal = (up >= 14 && up < 18 && (up - 14) < uCodeMeta.count) ? uCodeVal[up - 14] : clockSec;
-    int pos = 0;
-    while (pos < (int)s.length()) {
-      int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
-      String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
-      if (line.length() == 0 || line.startsWith("@") || line.startsWith("#")) continue;
-      int sp = line.indexOf(' ');
-      String cmd = (sp > 0) ? line.substring(0, sp) : line;
-      int lsp = line.lastIndexOf(' ');
-      uint16_t col = (lsp > 0 && line.charAt(lsp + 1) == '#') ? parseHex565(line.substring(lsp + 1)) : accent;
-
-      if (cmd == "FILL") {
-        for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = col;
-      } else if (cmd == "RAIN") {
-        for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = col; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
-      } else if (cmd == "BAR") {
-        int s1 = line.indexOf(' ', 4), s2 = line.indexOf(' ', s1 + 1);
-        String src = line.substring(4, s1);
-        float mx = max(1.0f, line.substring(s1 + 1, s2).toFloat());
-        int fw = round(((src == "SS" ? clockSec : uVal) / mx) * (maxX - 2));
-        for (int x = 1; x < maxX - 1; x++) { matBuf[maxY - 3][x] = (x - 1) < fw ? col : 0x18E3; matBuf[maxY - 2][x] = (x - 1) < fw ? col : 0x18E3; }
-      } else if (cmd == "DIGITS") {
-        int s1 = line.indexOf(' ', 7), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
-        int ox = line.substring(7, s1).toInt(), oy = line.substring(s1 + 1, s2).toInt();
-        String src = line.substring(s2 + 1, s3);
-        if (src == "TIME") {
-          if (!land) {
-            matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 7, oy, col, maxX, maxY);
-            matDrawDigit(clockMin / 10, ox, oy + 9, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 7, oy + 9, col, maxX, maxY);
+          if (cmd == "FILL") {
+            for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = col;
+          } else if (cmd == "RAIN") {
+            for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = col; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
+          } else if (cmd == "BAR") {
+            int s1 = line.indexOf(' ', 4), s2 = line.indexOf(' ', s1 + 1);
+            String src = line.substring(4, s1);
+            float mx = max(1.0f, line.substring(s1 + 1, s2).toFloat());
+            int fw = round(((src == "SS" ? clockSec : uVal) / mx) * (maxX - 2));
+            for (int x = 1; x < maxX - 1; x++) { matBuf[maxY - 3][x] = (x - 1) < fw ? col : 0x18E3; matBuf[maxY - 2][x] = (x - 1) < fw ? col : 0x18E3; }
+          } else if (cmd == "DIGITS") {
+            int s1 = line.indexOf(' ', 7), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
+            int ox = line.substring(7, s1).toInt(), oy = line.substring(s1 + 1, s2).toInt();
+            String src = line.substring(s2 + 1, s3);
+            if (src == "TIME") {
+              if (!land) {
+                matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 7, oy, col, maxX, maxY);
+                matDrawDigit(clockMin / 10, ox, oy + 9, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 7, oy + 9, col, maxX, maxY);
+              } else {
+                matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 6, oy, col, maxX, maxY);
+                matDrawDigit(10, ox + 11, oy, col, maxX, maxY);
+                matDrawDigit(clockMin / 10, ox + 15, oy, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 21, oy, col, maxX, maxY);
+              }
+            } else {
+              matDrawDigit((uVal / 10) % 10, ox, oy, col, maxX, maxY); matDrawDigit(uVal % 10, ox + 6, oy, col, maxX, maxY);
+            }
           } else {
-            matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 6, oy, col, maxX, maxY);
-            matDrawDigit(10, ox + 11, oy, col, maxX, maxY);
-            matDrawDigit(clockMin / 10, ox + 15, oy, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 21, oy, col, maxX, maxY);
+            int n[4], nc = 0, c = sp + 1;
+            while (c < (int)line.length() && nc < 4) { int nx = line.indexOf(' ', c); if (nx < 0) nx = line.length(); String t = line.substring(c, nx); if (t.startsWith("#")) break; n[nc++] = t.toInt(); c = nx + 1; }
+            if (cmd == "PIXEL" && nc >= 2 && n[0] >= 0 && n[0] < maxX && n[1] >= 0 && n[1] < maxY) matBuf[n[1]][n[0]] = col;
+            else if (cmd == "RECT" && nc >= 4) {
+              for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX) { if (n[1] >= 0 && n[1] < maxY) matBuf[n[1]][x] = col; if (n[1] + n[3] - 1 >= 0 && n[1] + n[3] - 1 < maxY) matBuf[n[1] + n[3] - 1][x] = col; }
+              for (int y = n[1]; y < n[1] + n[3]; y++) if (y >= 0 && y < maxY) { if (n[0] >= 0 && n[0] < maxX) matBuf[y][n[0]] = col; if (n[0] + n[2] - 1 >= 0 && n[0] + n[2] - 1 < maxX) matBuf[y][n[0] + n[2] - 1] = col; }
+            } else if (cmd == "FILLRECT" && nc >= 4) {
+              for (int y = n[1]; y < n[1] + n[3]; y++) for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col;
+            }
           }
+        }
+      } else if (lp == 0) {
+        if (!land) {
+          matDrawDigit(clockHour / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(clockMin / 10, 3, 16, accent, maxX, maxY);      matDrawDigit(clockMin % 10, 10, 16, accent, maxX, maxY);
         } else {
-          matDrawDigit((uVal / 10) % 10, ox, oy, col, maxX, maxY); matDrawDigit(uVal % 10, ox + 6, oy, col, maxX, maxY);
+          matDrawDigit(clockHour / 10, 3, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 9, 5, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(10, 14, 5, accent, maxX, maxY);
+          matDrawDigit(clockMin / 10, 18, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockMin % 10, 24, 5, ST77XX_WHITE, maxX, maxY);
+        }
+      } else if (lp == 1) {
+        int m = pomoSecondsLeft / 60, s = pomoSecondsLeft % 60;
+        uint16_t pc = pomoIsBreak ? 0x07FF : accent;
+        float pr = (float)pomoSecondsLeft / max(1, (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60);
+        if (!land) {
+          matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 2, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(s / 10, 3, 11, pc, maxX, maxY);          matDrawDigit(s % 10, 10, 11, pc, maxX, maxY);
+          int fh = round(pr * 14);
+          for (int x = 2; x < 16; x++) for (int y = 27; y < 30; y++) matBuf[y][x] = ((x - 2) < fh) ? pc : 0x18E3;
+        } else {
+          matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 2, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(10, 14, 2, pc, maxX, maxY);
+          matDrawDigit(s / 10, 18, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 2, ST77XX_WHITE, maxX, maxY);
+          int fw = round(pr * 28);
+          for (int x = 0; x < 28; x++) { matBuf[13][2 + x] = (x < fw) ? pc : 0x18E3; matBuf[14][2 + x] = (x < fw) ? pc : 0x18E3; }
+        }
+      } else if (lp == 2) {
+        uint16_t wC = (chessTurn == 0) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
+        uint16_t bC = (chessTurn == 1) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
+        if (!land) {
+          for (int y = 2; y < 14; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = wC;
+          for (int x = 1; x < 17; x++) matBuf[15][x] = accent;
+          for (int y = 17; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = bC;
+        } else {
+          for (int y = 2; y < 16; y++) for (int x = 2; x < 14; x++) matBuf[y][x] = wC;
+          for (int y = 1; y < 17; y++) matBuf[y][15] = accent;
+          for (int y = 2; y < 16; y++) for (int x = 17; x < 30; x++) matBuf[y][x] = bC;
+        }
+      } else if (lp == 3) {
+        int val = (activeUpperPill() == 6) ? eggSecondsLeft : swSeconds;
+        int m = val / 60, s = val % 60;
+        if (!land) {
+          matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(s / 10, 3, 15, accent, maxX, maxY);      matDrawDigit(s % 10, 10, 15, accent, maxX, maxY);
+        } else {
+          matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 4, ST77XX_WHITE, maxX, maxY);
+          matDrawDigit(10, 14, 4, accent, maxX, maxY);
+          matDrawDigit(s / 10, 18, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 4, ST77XX_WHITE, maxX, maxY);
+        }
+      } else if (lp == 4) {
+        int ph = breathTick / 4;
+        uint16_t cols[4] = {0x07E0, 0xFD20, 0x07FF, 0xF81F};
+        uint16_t col = breathRunning ? cols[ph] : 0x07FF;
+        int hw = breathRunning ? (ph == 0 ? (breathTick % 4 + 1) * 3 + 2 : ph == 1 ? 14 : ph == 2 ? 14 - (breathTick % 4 + 1) * 3 : 2) : 6;
+        if (!land) { for (int y = 30 - hw * 2; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
+        else       { for (int y = 3; y < 15; y++) for (int x = 16 - hw; x < 16 + hw; x++) matBuf[y][x] = col; }
+      } else if (lp == 5) {
+        uint8_t up = activeUpperPill();
+        int ci = (up >= 8 && up < 14 && (up - 8) < store.count) ? (up - 8) : 0;
+        uint16_t col = PIX_PALETTE[store.apps[ci].colorIdx & 0x07];
+        float pr = (float)custVal[ci] / max(1, (int)store.apps[ci].target);
+        if (!land) { int h = round(pr * 28); for (int y = 30 - h; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
+        else       { int w = round(pr * 28); for (int y = 3; y < 15; y++) for (int x = 2; x < 2 + w; x++) matBuf[y][x] = col; }
+      } else if (lp == 6) {
+        const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
+        int sh = loAnimFrame % 2;
+        for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
+          uint8_t v = cup[r][c] - '0';
+          if (v) { int px = (land ? 12 : 5) + c + (r < 2 ? sh : 0), py = (land ? 5 : 12) + r; if (px < maxX && py < maxY) matBuf[py][px] = PIX_PALETTE[v]; }
         }
       } else {
-        int n[4], nc = 0, c = sp + 1;
-        while (c < (int)line.length() && nc < 4) { int nx = line.indexOf(' ', c); if (nx < 0) nx = line.length(); String t = line.substring(c, nx); if (t.startsWith("#")) break; n[nc++] = t.toInt(); c = nx + 1; }
-        if (cmd == "PIXEL" && nc >= 2 && n[0] >= 0 && n[0] < maxX && n[1] >= 0 && n[1] < maxY) matBuf[n[1]][n[0]] = col;
-        else if (cmd == "RECT" && nc >= 4) {
-          for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX) { if (n[1] >= 0 && n[1] < maxY) matBuf[n[1]][x] = col; if (n[1] + n[3] - 1 >= 0 && n[1] + n[3] - 1 < maxY) matBuf[n[1] + n[3] - 1][x] = col; }
-          for (int y = n[1]; y < n[1] + n[3]; y++) if (y >= 0 && y < maxY) { if (n[0] >= 0 && n[0] < maxX) matBuf[y][n[0]] = col; if (n[0] + n[2] - 1 >= 0 && n[0] + n[2] - 1 < maxX) matBuf[y][n[0] + n[2] - 1] = col; }
-        } else if (cmd == "FILLRECT" && nc >= 4) {
-          for (int y = n[1]; y < n[1] + n[3]; y++) for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col;
-        }
+        for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = 0x07FF; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
+      }
+
+      int ox = land ? 0 : 19, oy = land ? 19 : 0;
+      for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) {
+        spr2.fillRect(ox + x * 5, oy + y * 5, 4, 4, matBuf[y][x]);
       }
     }
-  } else if (lp == 0) {
-    if (!land) {
-      matDrawDigit(clockHour / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(clockMin / 10, 3, 16, accent, maxX, maxY);      matDrawDigit(clockMin % 10, 10, 16, accent, maxX, maxY);
-    } else {
-      matDrawDigit(clockHour / 10, 3, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 9, 5, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(10, 14, 5, accent, maxX, maxY);
-      matDrawDigit(clockMin / 10, 18, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockMin % 10, 24, 5, ST77XX_WHITE, maxX, maxY);
-    }
-  } else if (lp == 1) {
-    int m = pomoSecondsLeft / 60, s = pomoSecondsLeft % 60;
-    uint16_t pc = pomoIsBreak ? 0x07FF : accent;
-    float pr = (float)pomoSecondsLeft / max(1, (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60);
-    if (!land) {
-      matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 2, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(s / 10, 3, 11, pc, maxX, maxY);          matDrawDigit(s % 10, 10, 11, pc, maxX, maxY);
-      int fh = round(pr * 14);
-      for (int x = 2; x < 16; x++) for (int y = 27; y < 30; y++) matBuf[y][x] = ((x - 2) < fh) ? pc : 0x18E3;
-    } else {
-      matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 2, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(10, 14, 2, pc, maxX, maxY);
-      matDrawDigit(s / 10, 18, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 2, ST77XX_WHITE, maxX, maxY);
-      int fw = round(pr * 28);
-      for (int x = 0; x < 28; x++) { matBuf[13][2 + x] = (x < fw) ? pc : 0x18E3; matBuf[14][2 + x] = (x < fw) ? pc : 0x18E3; }
-    }
-  } else if (lp == 2) {
-    uint16_t wC = (chessTurn == 0) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
-    uint16_t bC = (chessTurn == 1) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
-    if (!land) {
-      for (int y = 2; y < 14; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = wC;
-      for (int x = 1; x < 17; x++) matBuf[15][x] = accent;
-      for (int y = 17; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = bC;
-    } else {
-      for (int y = 2; y < 16; y++) for (int x = 2; x < 14; x++) matBuf[y][x] = wC;
-      for (int y = 1; y < 17; y++) matBuf[y][15] = accent;
-      for (int y = 2; y < 16; y++) for (int x = 17; x < 30; x++) matBuf[y][x] = bC;
-    }
-  } else if (lp == 3) {
-    int val = (activeUpperPill() == 6) ? eggSecondsLeft : swSeconds;
-    int m = val / 60, s = val % 60;
-    if (!land) {
-      matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(s / 10, 3, 15, accent, maxX, maxY);      matDrawDigit(s % 10, 10, 15, accent, maxX, maxY);
-    } else {
-      matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 4, ST77XX_WHITE, maxX, maxY);
-      matDrawDigit(10, 14, 4, accent, maxX, maxY);
-      matDrawDigit(s / 10, 18, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 4, ST77XX_WHITE, maxX, maxY);
-    }
-  } else if (lp == 4) {
-    int ph = breathTick / 4;
-    uint16_t cols[4] = {0x07E0, 0xFD20, 0x07FF, 0xF81F};
-    uint16_t col = breathRunning ? cols[ph] : 0x07FF;
-    int hw = breathRunning ? (ph == 0 ? (breathTick % 4 + 1) * 3 + 2 : ph == 1 ? 14 : ph == 2 ? 14 - (breathTick % 4 + 1) * 3 : 2) : 6;
-    if (!land) { for (int y = 30 - hw * 2; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
-    else       { for (int y = 3; y < 15; y++) for (int x = 16 - hw; x < 16 + hw; x++) matBuf[y][x] = col; }
-  } else if (lp == 5) {
-    uint8_t up = activeUpperPill();
-    int ci = (up >= 8 && up < 14 && (up - 8) < store.count) ? (up - 8) : 0;
-    uint16_t col = PIX_PALETTE[store.apps[ci].colorIdx & 0x07];
-    float pr = (float)custVal[ci] / max(1, (int)store.apps[ci].target);
-    if (!land) { int h = round(pr * 28); for (int y = 30 - h; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
-    else       { int w = round(pr * 28); for (int y = 3; y < 15; y++) for (int x = 2; x < 2 + w; x++) matBuf[y][x] = col; }
-  } else if (lp == 6) {
-    const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
-    int sh = loAnimFrame % 2;
-    for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
-      uint8_t v = cup[r][c] - '0';
-      if (v) { int px = (land ? 12 : 5) + c + (r < 2 ? sh : 0), py = (land ? 5 : 12) + r; if (px < maxX && py < maxY) matBuf[py][px] = PIX_PALETTE[v]; }
-    }
-  } else {
-    for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = 0x07FF; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
   }
 
-  int ox = land ? 0 : 19, oy = land ? 19 : 0;
-  for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) {
-    uint16_t col = matBuf[y][x];
-    if (forceFull || col != prevMatBuf[y][x]) {
-      tft2.fillRect(ox + x * 5, oy + y * 5, 4, 4, col);
-      prevMatBuf[y][x] = col;
-    }
-  }
+  applyCalToSprite(spr2, 1, spr2BigEndian);
+  tft2.startWrite();
+  spr2.pushSprite(0, 0);
+  tft2.waitDMA();
+  tft2.endWrite();
 }
 
 void flushDraw() {
   if (needsFullRedraw || needsPartialRedraw) {
-    drawUpperUI(needsFullRedraw);
-    drawLowerUI(needsFullRedraw || lowerNeedsFullRedraw);
+    drawUpperUI();
+    drawLowerUI();
     needsFullRedraw = false;
     needsPartialRedraw = false;
     lowerNeedsFullRedraw = false;
   }
-}
-
-void drawVolumeOSD() {
-  if (!screenOn) return;
-  volOsdActive = true;
-  volOsdUntil = millis() + 1400;
-  tft.fillRoundRect(42, 86, 156, 68, 10, ST77XX_BLACK);
-  tft.drawRoundRect(42, 86, 156, 68, 10, 0xFD20);
-  char vb[14]; sprintf(vb, "VOL: %d%%", masterVol);
-  tft.setTextSize(2); tft.setTextColor(ST77XX_WHITE, ST77XX_BLACK);
-  tft.setCursor(120 - strlen(vb) * 6, 98); tft.print(vb);
-  tft.drawRect(56, 126, 128, 14, 0x7BEF);
-  int fw = map(masterVol, 0, 100, 0, 124);
-  if (fw > 0) tft.fillRect(58, 128, fw, 10, 0xFD20);
-  if (fw < 124) tft.fillRect(58 + fw, 128, 124 - fw, 10, ST77XX_BLACK);
 }
 
 // ================= CORS & API HANDLERS =================
@@ -1336,6 +1661,14 @@ void handleSetName() {
   reply(200, "text/plain", String(devName));
 }
 String escapeJson(const char* s) { String out = ""; while (*s) { if (*s == '\\') out += "\\\\"; else if (*s == '"') out += "\\\""; else if (*s == '\n') out += "\\n"; else if (*s != '\r') out += *s; s++; } return out; }
+
+String calJson(int s) {
+  const ScreenCal& c = calStore.scr[s];
+  return "{\"invert\":" + String(c.invert) + ",\"bgr\":" + String(c.bgr) + ",\"vcom\":" + String(c.vcom) +
+         ",\"gammaPreset\":" + String(c.gammaPreset) + ",\"rGain\":" + String(c.rGain) + ",\"gGain\":" + String(c.gGain) +
+         ",\"bGain\":" + String(c.bGain) + ",\"gamma100\":" + String(c.gamma100) + ",\"blackLift\":" + String(c.blackLift) +
+         ",\"sat\":" + String(c.sat) + "}";
+}
 
 void handleGetStudio() {
   String json = "{\"apps\":[";
@@ -1374,8 +1707,102 @@ void handleGetStudio() {
     for (int j = 0; j < vs.count; j++) { if (j > 0) json += ","; json += "[" + String(vs.steps[j].pwr) + "," + String(vs.steps[j].ms) + "]"; }
     json += "]}";
   }
-  json += "]}";
+  json += "],\"photos\":[";
+  for (int i = 0; i < MAX_PHOTOS; i++) {
+    if (i > 0) json += ",";
+    json += "{\"name\":\"" + String(photoIdx.items[i].name) + "\",\"valid\":" + String(photoIdx.items[i].valid) + ",\"partner\":" + String(photoIdx.items[i].partner) + "}";
+  }
+  json += "],\"cal\":[" + calJson(0) + "," + calJson(1) + "],\"calPat\":" + String(calPattern) + ",\"calTgt\":" + String(calTarget) + "}";
   reply(200, "application/json", json);
+}
+
+void handleSetCal() {
+  // Body: scr|invert|bgr|vcom|gammaPreset|rGain|gGain|bGain|gamma100|blackLift|sat|saveFlag
+  String b = server.arg("plain");
+  int vals[12], vc = 0, pos = 0;
+  while (pos <= (int)b.length() && vc < 12) {
+    int bar = b.indexOf('|', pos);
+    if (bar < 0) bar = b.length();
+    vals[vc++] = b.substring(pos, bar).toInt();
+    pos = bar + 1;
+  }
+  if (vc >= 11) {
+    int s = constrain(vals[0], 0, 1);
+    ScreenCal& c = calStore.scr[s];
+    c.invert      = vals[1] ? 1 : 0;
+    c.bgr         = vals[2] ? 1 : 0;
+    c.vcom        = (vals[3] == 255) ? 255 : constrain(vals[3], 0, 63);
+    c.gammaPreset = constrain(vals[4], 0, 3);
+    c.rGain       = constrain(vals[5], 50, 150);
+    c.gGain       = constrain(vals[6], 50, 150);
+    c.bGain       = constrain(vals[7], 50, 150);
+    c.gamma100    = constrain(vals[8], 60, 180);
+    c.blackLift   = constrain(vals[9], 0, 40);
+    c.sat         = constrain(vals[10], 50, 150);
+    rebuildCalLut(s);
+    applyHwPanelCal(s);
+    if (vc >= 12 && vals[11] == 1) saveCalFS();
+    needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
+  }
+  reply(200, "text/plain", "OK");
+}
+
+void handleSaveCalImg() {
+  String hex = server.arg("plain"); hex.trim();
+  uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)36000);
+  if (len > 100) {
+    File f = LittleFS.open("/cal_img.jpg", "w");
+    if (f) {
+      for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; uint8_t b = (uint8_t)strtoul(t, NULL, 16); f.write(b); }
+      f.close();
+    }
+    calPattern = 9; needsFullRedraw = true; flushDraw();
+  }
+  reply(200, "text/plain", "OK");
+}
+
+void handleSavePhoto() {
+  // Body: slot|NAME|partner|hex
+  String b = server.arg("plain");
+  int p1 = b.indexOf('|'), p2 = b.indexOf('|', p1 + 1), p3 = b.indexOf('|', p2 + 1);
+  if (p1 > 0 && p2 > p1 && p3 > p2) {
+    int slot = constrain(b.substring(0, p1).toInt(), 0, MAX_PHOTOS - 1);
+    b.substring(p1 + 1, p2).toCharArray(photoIdx.items[slot].name, 13);
+    photoIdx.items[slot].partner = constrain(b.substring(p2 + 1, p3).toInt(), 0, 255);
+    String hex = b.substring(p3 + 1);
+    uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)36000);
+    if (len > 100) {
+      File f = LittleFS.open(photoFilePath(slot), "w");
+      if (f) {
+        for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; uint8_t bt = (uint8_t)strtoul(t, NULL, 16); f.write(bt); }
+        f.close();
+      }
+      photoIdx.items[slot].valid = 1;
+      savePhotoIdxFS();
+      if (activeUpperPill() == 24 + slot) { needsFullRedraw = true; flushDraw(); }
+      playSound(2);
+    }
+  }
+  reply(200, "text/plain", "OK");
+}
+
+void handleDelPhoto() {
+  int slot = constrain(server.arg("val").toInt(), 0, MAX_PHOTOS - 1);
+  photoIdx.items[slot].valid = 0;
+  photoIdx.items[slot].name[0] = 0;
+  LittleFS.remove(photoFilePath(slot));
+  for (int o = 0; o < 3; o++) if (layout.upper[o] == 24 + slot) layout.upper[o] = 0;
+  savePhotoIdxFS(); saveLayoutFS(); needsFullRedraw = true; flushDraw();
+  reply(200, "text/plain", "OK");
+}
+
+void handleGetPhoto() {
+  int slot = constrain(server.arg("val").toInt(), 0, MAX_PHOTOS - 1);
+  File f = LittleFS.open(photoFilePath(slot), "r");
+  if (!f || f.size() == 0) { if (f) f.close(); reply(404, "text/plain", "Not found"); return; }
+  sendCORS();
+  server.streamFile(f, "image/jpeg");
+  f.close();
 }
 
 void parseStepsString(const String& str, int slotIdx, bool isPreview) {
@@ -1504,7 +1931,7 @@ void handleSaveAnim() {
       memset(animBuf, 0, sizeof(animBuf));
       for (int f = 0; f < newLen; f++) for (int i = 0; i < 576; i++) { char tmp[5] = { hex[(f*576+i)*4], hex[(f*576+i)*4+1], hex[(f*576+i)*4+2], hex[(f*576+i)*4+3], 0 }; animBuf[f][i] = (uint16_t)strtoul(tmp, NULL, 16); }
       animIdx.items[slot].len = newLen; animIdx.items[slot].fps = newFps;
-      saveAnimSlotFS(slot); saveAnimIdxFS(); prevUpAnimFrame = -1; needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); flushDraw();
+      saveAnimSlotFS(slot); saveAnimIdxFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); flushDraw();
       reply(200, "text/plain", String(slot)); return;
     }
   }
@@ -1518,7 +1945,7 @@ void handleDelAnim() {
     animIdx.count--; LittleFS.remove(animFilePath(animIdx.count));
     for (int o = 0; o < 3; o++) {
       if (layout.lower[o] == 8 + idx) layout.lower[o] = 0; else if (layout.lower[o] > 8 + idx && layout.lower[o] < 14) layout.lower[o]--;
-      if (layout.upper[o] == 18 + idx) layout.upper[o] = 0; else if (layout.upper[o] > 18 + idx) layout.upper[o]--;
+      if (layout.upper[o] == 18 + idx) layout.upper[o] = 0; else if (layout.upper[o] > 18 + idx && layout.upper[o] < 24) layout.upper[o]--;
     }
     loadedAnimSlot = -1; loadAnimSlotFS(0); saveAnimIdxFS(); saveLayoutFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
   }
@@ -1535,26 +1962,36 @@ void handleCmd() {
   else if (a == "testvibe") triggerVibe(constrain(server.arg("val").toInt(), 0, 3), false, 3, false);
   else if (a == "vibetoggle") { vibeEnabled = !vibeEnabled; saveVibeFS(); }
   else if (a == "vibestr") { masterVibe = constrain(server.arg("val").toInt(), 0, 100); saveVibeFS(); triggerVibe(0, false, 1, true); }
-  else if (a == "orient") { int m = server.arg("val").toInt(); setOrientation(m); currentTiltAngle = (m == 1) ? -90 : (m == 2 ? 90 : 0); }
+  else if (a == "calmode") {
+    calPattern = constrain(server.arg("val").toInt(), 0, 9);
+    if (server.hasArg("tgt")) calTarget = constrain(server.arg("tgt").toInt(), 0, 2);
+    needsFullRedraw = true; lowerNeedsFullRedraw = true;
+  } else if (a == "calreset") {
+    int s = constrain(server.arg("scr").toInt(), 0, 1);
+    calStore.scr[s] = {(uint8_t)(s == 0 ? 1 : 0), 0, 255, 0, 100, 100, 100, 100, 0, 100};
+    rebuildCalLut(s); applyHwPanelCal(s); saveCalFS();
+    needsFullRedraw = true; lowerNeedsFullRedraw = true;
+  } else if (a == "orient") { int m = server.arg("val").toInt(); setOrientation(m); currentTiltAngle = (m == 1) ? -90 : (m == 2 ? 90 : 0); }
   else if (a == "setpair") {
     int ori = constrain(server.arg("ori").toInt(), 0, 2);
-    layout.upper[ori] = constrain(server.arg("u").toInt(), 0, 23);
+    layout.upper[ori] = constrain(server.arg("u").toInt(), 0, 26);
     layout.lower[ori] = constrain(server.arg("l").toInt(), 0, 17);
-    saveLayoutFS(); if (ori == currentOri) { prevUpAnimFrame = -1; needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
+    saveLayoutFS(); if (ori == currentOri) { needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
   } else if (a == "setslot") {
     String scr = server.arg("scr"); int ori = constrain(server.arg("ori").toInt(), 0, 2), pill = server.arg("pill").toInt();
     if (scr == "u") {
-      layout.upper[ori] = constrain(pill, 0, 23);
+      layout.upper[ori] = constrain(pill, 0, 26);
       if (pill >= 14 && pill < 18 && uCodeMeta.partners[pill - 14] != 255) layout.lower[ori] = uCodeMeta.partners[pill - 14];
-      else if (pill >= 18 && (pill - 18) < animIdx.count && animIdx.items[pill - 18].partner != 255) layout.lower[ori] = animIdx.items[pill - 18].partner;
-      if (ori == currentOri && pill >= 18) loadAnimSlotFS(pill - 18);
+      else if (pill >= 18 && pill < 24 && (pill - 18) < animIdx.count && animIdx.items[pill - 18].partner != 255) layout.lower[ori] = animIdx.items[pill - 18].partner;
+      else if (pill >= 24 && pill < 27 && photoIdx.items[pill - 24].partner != 255) layout.lower[ori] = photoIdx.items[pill - 24].partner;
+      if (ori == currentOri && pill >= 18 && pill < 24) loadAnimSlotFS(pill - 18);
     } else if (scr == "l") {
       layout.lower[ori] = constrain(pill, 0, 17);
       if (pill >= 8 && pill < 14 && (pill - 8) < animIdx.count && animIdx.items[pill - 8].partner != 255) layout.upper[ori] = animIdx.items[pill - 8].partner;
       else if (pill >= 14 && pill < 18 && lCodeMeta.partners[pill - 14] != 255) layout.upper[ori] = lCodeMeta.partners[pill - 14];
       if (ori == currentOri && pill >= 8 && pill < 14) loadAnimSlotFS(pill - 8);
     }
-    saveLayoutFS(); if (ori == currentOri) { prevUpAnimFrame = -1; needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
+    saveLayoutFS(); if (ori == currentOri) { needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
   } else if (a == "mute") isMuted = !isMuted;
   else if (a == "vol") { masterVol = constrain(server.arg("val").toInt(), 0, 100); saveVolFS(); playSound(1, true); }
   else if (a == "autobright") { autoBrightness = !autoBrightness; if (!autoBrightness && screenOn) { currentBrightness = 255; setBacklightPWM(255); } }
@@ -1573,6 +2010,7 @@ void handleStatus() {
   j += "\"on\":" + String(screenOn ? "true" : "false") + ",\"muted\":" + String(isMuted ? "true" : "false") + ",\"vol\":" + String(masterVol) + ",";
   j += "\"vibeOn\":" + String(vibeEnabled ? "true" : "false") + ",\"vibeStr\":" + String(masterVibe) + ",\"auto\":" + String(autoBrightness ? "true" : "false") + ",";
   j += "\"bright\":" + String(pct) + ",\"ldr\":" + String((int)smoothedLDR) + ",";
+  j += "\"calPat\":" + String(calPattern) + ",\"calTgt\":" + String(calTarget) + ",";
   j += "\"hh\":" + String(clockHour) + ",\"mm\":" + String(clockMin) + ",\"ss\":" + String(clockSec) + ",\"dow\":" + String(clockDow) + ",\"date\":" + String(clockDate) + ",";
   j += "\"pomoMin\":" + String(pomoSetMinutes) + ",\"pomoBreakMin\":" + String(pomoBreakMinutes) + ",\"pomoBreak\":" + String(pomoIsBreak ? "true" : "false") + ",\"pomoSec\":" + String(pomoSecondsLeft) + ",\"pomoRun\":" + String(pomoRunning ? "true" : "false") + ",";
   j += "\"swSec\":" + String(swSeconds) + ",\"swRun\":" + String(swRunning ? "true" : "false") + ",";
@@ -1611,23 +2049,19 @@ void setup() {
   setupBacklightPWM(); setBacklightPWM(200);
   setupAudioAndVibePWM();
 
-  // Upper ST7789 (VSPI)
-  tft.init(240, 240, SPI_MODE3);
-  tft.setSPISpeed(24000000);
-  tft.fillScreen(ST77XX_BLACK);
+  tft.init();
+  tft2.init();
+  applyHwPanelCal(0);
+  applyHwPanelCal(1);
 
-  // Lower ST7735S (HSPI) - clean reset + 8MHz init
-  pinMode(TFT2_RES, OUTPUT);
-  digitalWrite(TFT2_RES, HIGH); delay(20);
-  digitalWrite(TFT2_RES, LOW);  delay(50);
-  digitalWrite(TFT2_RES, HIGH); delay(150);
-
-  hspi.begin(TFT2_SCK, -1, TFT2_MOSI, -1);
-  tft2.initR(INITR_BLACKTAB);
-  tft2.setSPISpeed(8000000);
-  tft2.fillScreen(ST77XX_BLACK);
+  spr1.setColorDepth(16);
+  spr1.createSprite(240, 80);
+  spr1.fillScreen(0xF800);
+  spr1BigEndian = (((uint16_t*)spr1.getBuffer())[0] == 0x00F8);
 
   setOrientation(lastPotZone);
+  tft.fillScreen(ST77XX_BLACK);
+  tft2.fillScreen(ST77XX_BLACK);
 
   WiFi.mode(WIFI_STA); WiFi.begin(WIFI_SSID, WIFI_PASS);
   int tries = 0; while (WiFi.status() != WL_CONNECTED && tries < 20) { delay(400); tries++; }
@@ -1644,13 +2078,14 @@ void setup() {
 
   tft.setTextColor(0xFD20); tft.setTextSize(2); tft.setCursor(32, 80); tft.print(devName);
   tft.setTextColor(0x07FF); tft.setCursor(42, 120); tft.print(ipDisplay);
-  tft2.setTextColor(0xFD20); tft2.setTextSize(1); tft2.setCursor(18, 65); tft2.print("LOWER MATRIX OK");
+  tft2.setTextColor(0xFD20); tft2.setTextSize(1); tft2.setCursor(18, 65); tft2.print("LOWER DMA OK");
   tft2.setTextColor(0x07FF); tft2.setCursor(18, 85); tft2.print(ipDisplay);
-  Serial.println("Clock [" + String(devName) + "] IP: " + ipDisplay);
   delay(2000);
 
   server.on("/", handleRoot); server.on("/ping", handlePing); server.on("/set_name", HTTP_POST, handleSetName);
   server.on("/cmd", handleCmd); server.on("/status", handleStatus); server.on("/get_studio", handleGetStudio);
+  server.on("/set_cal", HTTP_POST, handleSetCal); server.on("/save_cal_img", HTTP_POST, handleSaveCalImg);
+  server.on("/save_photo", HTTP_POST, handleSavePhoto); server.on("/del_photo", handleDelPhoto); server.on("/get_photo", handleGetPhoto);
   server.on("/test_sfx", HTTP_POST, handleTestSfx); server.on("/save_sfx", HTTP_POST, handleSaveSfx);
   server.on("/test_vibe", HTTP_POST, handleTestVibe); server.on("/save_vibe", HTTP_POST, handleSaveVibe);
   server.on("/save_wav", HTTP_POST, handleSaveWav);
@@ -1660,8 +2095,8 @@ void setup() {
   server.onNotFound([]() { if (server.method() == HTTP_OPTIONS) { sendCORS(); server.send(204, "text/plain", ""); } else reply(404, "text/plain", "Not found"); });
   server.begin();
 
-  drawUpperUI(true);
-  drawLowerUI(true);
+  drawUpperUI();
+  drawLowerUI();
   needsFullRedraw = false;
   lowerNeedsFullRedraw = false;
   lastSecondTick = millis();
@@ -1711,7 +2146,9 @@ void loop() {
       if (btn == LOW) {
         volChangedWhileHeld = true; holdTriggered = true;
         masterVol = constrain(masterVol + dir * 10, 0, 100);
-        playSound(1, true); drawVolumeOSD();
+        playSound(1, true);
+        volOsdActive = true; volOsdUntil = millis() + 1400;
+        drawUpperUI();
       } else { wheelTurn(dir); flushDraw(); }
     }
   }
@@ -1724,18 +2161,18 @@ void loop() {
   }
   lastBtnReading = btn;
 
-  if (volOsdActive && millis() >= volOsdUntil) { volOsdActive = false; needsFullRedraw = true; flushDraw(); }
+  if (volOsdActive && millis() >= volOsdUntil) { volOsdActive = false; drawUpperUI(); }
 
   uint8_t up = activeUpperPill();
-  if (screenOn && !volOsdActive && up >= 18 && (up - 18) < animIdx.count && upAnimPlaying) {
+  if (screenOn && calPattern == 0 && !volOsdActive && up >= 18 && up < 24 && (up - 18) < animIdx.count && upAnimPlaying) {
     int ai = up - 18; unsigned long iv = 1000 / max(1, (int)animIdx.items[ai].fps);
-    if (millis() - lastUpAnimTick >= iv) { lastUpAnimTick = millis(); upAnimFrame = (upAnimFrame + 1) % max(1, (int)animIdx.items[ai].len); drawSavedAnimOnRound(ai, upAnimFrame, false); }
+    if (millis() - lastUpAnimTick >= iv) { lastUpAnimTick = millis(); upAnimFrame = (upAnimFrame + 1) % max(1, (int)animIdx.items[ai].len); drawUpperUI(); }
   }
 
   uint8_t lp = activeLowerPill();
-  if (screenOn && lp >= 6) {
+  if (screenOn && calPattern == 0 && lp >= 6) {
     int fps = (lp >= 8 && lp < 14 && (lp - 8) < animIdx.count) ? max(1, (int)animIdx.items[lp - 8].fps) : 4;
-    if (millis() - lastLoAnimTick >= (unsigned long)(1000 / fps)) { lastLoAnimTick = millis(); loAnimFrame++; drawLowerUI(false); }
+    if (millis() - lastLoAnimTick >= (unsigned long)(1000 / fps)) { lastLoAnimTick = millis(); loAnimFrame++; drawLowerUI(); }
   }
 
   if (millis() - lastSecondTick >= 1000) {
@@ -1747,26 +2184,22 @@ void loop() {
     if (pomoRunning && pomoSecondsLeft > 0 && --pomoSecondsLeft == 0) {
       pomoRunning = false; pomoIsBreak = !pomoIsBreak;
       pomoSecondsLeft = (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60;
-      if (up == 3) needsFullRedraw = true;
       playSound(3);
     }
     if (swRunning) swSeconds++;
     if (chessRunning && !chessTimeUp) {
       if (chessTurn == 0 && chessWhiteSec > 0) chessWhiteSec--; else if (chessTurn == 1 && chessBlackSec > 0) chessBlackSec--;
-      if (chessWhiteSec == 0 || chessBlackSec == 0) { chessRunning = false; chessTimeUp = true; if (up == 5) needsPartialRedraw = true; playSound(3); }
+      if (chessWhiteSec == 0 || chessBlackSec == 0) { chessRunning = false; chessTimeUp = true; playSound(3); }
     }
-    if (eggRunning && eggSecondsLeft > 0 && --eggSecondsLeft == 0) { eggRunning = false; if (up == 6) needsPartialRedraw = true; playSound(3); }
+    if (eggRunning && eggSecondsLeft > 0 && --eggSecondsLeft == 0) { eggRunning = false; playSound(3); }
     if (up == 7 && breathRunning) breathTick = (breathTick + 1) % 16;
 
     for (int i = 0; i < store.count; i++) {
-      if (store.apps[i].type == 0 && custRun[i] && custVal[i] > 0 && --custVal[i] == 0) { custRun[i] = false; if (up == 8 + i) needsPartialRedraw = true; playSound(3); }
+      if (store.apps[i].type == 0 && custRun[i] && custVal[i] > 0 && --custVal[i] == 0) { custRun[i] = false; playSound(3); }
     }
     tickCodePills();
 
-    if (!volOsdActive) {
-      drawUpperUI(needsFullRedraw);
-      drawLowerUI(needsFullRedraw || lowerNeedsFullRedraw);
-      needsFullRedraw = false; needsPartialRedraw = false; lowerNeedsFullRedraw = false;
-    }
+    if (screenOn) { drawUpperUI(); drawLowerUI(); }
+    needsFullRedraw = false; needsPartialRedraw = false; lowerNeedsFullRedraw = false;
   }
 }
