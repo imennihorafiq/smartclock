@@ -6,6 +6,7 @@
 #include <LittleFS.h>
 #include <LovyanGFX.hpp>
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include <time.h>
 #include <math.h>
 
@@ -28,7 +29,8 @@ const char* WIFI_PASS = "bratgoturbaxdauzundu";
 #define TFT2_CS    15
 #define TFT2_DC    2
 #define TFT2_RES   4
-#define TFT2_FREQ  16000000  // Drop to 8000000 if long jumper wires glitch
+#define TFT2_BLK   19        // Wire Lower Screen BLK/LED to GPIO 19 for shared PWM dimming/sleep!
+#define TFT2_FREQ  12000000
 #define TFT2_ROT_OFFSET 0
 
 // ================= SENSORS, CONTROLS, AUDIO & HAPTICS =================
@@ -55,7 +57,7 @@ public:
     {
       auto cfg = _bus.config();
       cfg.spi_host    = SPI3_HOST;
-      cfg.spi_mode    = 3; // CS-less ST7789 uses SPI_MODE3
+      cfg.spi_mode    = 3;
       cfg.freq_write  = TFT1_FREQ;
       cfg.freq_read   = 16000000;
       cfg.spi_3wire   = false;
@@ -78,8 +80,8 @@ public:
       cfg.offset_x     = 0;
       cfg.offset_y     = 0;
       cfg.readable     = false;
-      cfg.invert       = true;
-      cfg.rgb_order    = false;
+      cfg.invert       = false; // Controlled directly via calStore
+      cfg.rgb_order    = false; // R/B swapped as standard on Upper ST7789
       cfg.dlen_16bit   = false;
       cfg.bus_shared   = false;
       _panel.config(cfg);
@@ -111,21 +113,37 @@ public:
     }
     {
       auto cfg = _panel.config();
-      cfg.pin_cs       = TFT2_CS;
-      cfg.pin_rst      = TFT2_RES;
-      cfg.pin_busy     = -1;
-      cfg.panel_width  = 128;
-      cfg.panel_height = 160;
-      cfg.offset_x     = 0;
-      cfg.offset_y     = 0;
-      cfg.readable     = false;
-      cfg.invert       = false;
-      cfg.rgb_order    = false;
-      cfg.dlen_16bit   = false;
-      cfg.bus_shared   = false;
+      cfg.pin_cs        = TFT2_CS;
+      cfg.pin_rst       = TFT2_RES;
+      cfg.pin_busy      = -1;
+      cfg.memory_width  = 128;
+      cfg.memory_height = 160;
+      cfg.panel_width   = 128;
+      cfg.panel_height  = 160;
+      cfg.offset_x      = 0;
+      cfg.offset_y      = 0;
+      cfg.readable      = false;
+      cfg.invert        = false;
+      cfg.rgb_order     = true; // Standard RGB for ST7735S BlackTab
+      cfg.dlen_16bit    = false;
+      cfg.bus_shared    = false;
       _panel.config(cfg);
     }
     setPanel(&_panel);
+  }
+
+  void setGeom(uint8_t mode) {
+    auto cfg = _panel.config();
+    if (mode == 1) {
+      cfg.memory_width = 132; cfg.memory_height = 162;
+      cfg.panel_width  = 128; cfg.panel_height  = 160;
+      cfg.offset_x = 2; cfg.offset_y = 1;
+    } else {
+      cfg.memory_width = 128; cfg.memory_height = 160;
+      cfg.panel_width  = 128; cfg.panel_height  = 160;
+      cfg.offset_x = 0; cfg.offset_y = 0;
+    }
+    _panel.config(cfg);
   }
 };
 
@@ -133,34 +151,33 @@ LGFX_Upper tft;
 LGFX_Lower tft2;
 lgfx::LGFX_Sprite spr1(&tft);
 lgfx::LGFX_Sprite spr2(&tft2);
-static uint16_t lowerBuf[128 * 160];
+uint16_t* lowerBuf = nullptr;
 bool spr1BigEndian = true, spr2BigEndian = true;
 
-// 3-band virtual canvas wrapper (240x80x16bit DMA = 38.4KB RAM, full 16-bit color, zero flicker)
 struct UpperCanvas {
   lgfx::LGFX_Sprite* s;
-  int16_t oy;
-  UpperCanvas(lgfx::LGFX_Sprite* sp, int16_t yOff) : s(sp), oy(yOff) {}
+  int16_t ox, oy;
+  UpperCanvas(lgfx::LGFX_Sprite* sp, int16_t xOff, int16_t yOff) : s(sp), ox(xOff), oy(yOff) {}
   void fillScreen(uint16_t c) { s->fillScreen(c); }
-  void drawPixel(int x, int y, uint16_t c) { s->drawPixel(x, y - oy, c); }
-  void drawLine(int x0, int y0, int x1, int y1, uint16_t c) { s->drawLine(x0, y0 - oy, x1, y1 - oy, c); }
-  void drawWideLine(int x0, int y0, int x1, int y1, float w, uint16_t c) { s->drawWideLine(x0, y0 - oy, x1, y1 - oy, w, c); }
-  void drawRect(int x, int y, int w, int h, uint16_t c) { s->drawRect(x, y - oy, w, h, c); }
-  void fillRect(int x, int y, int w, int h, uint16_t c) { s->fillRect(x, y - oy, w, h, c); }
-  void drawRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->drawRoundRect(x, y - oy, w, h, r, c); }
-  void fillRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->fillRoundRect(x, y - oy, w, h, r, c); }
-  void drawCircle(int x, int y, int r, uint16_t c) { s->drawCircle(x, y - oy, r, c); }
-  void fillCircle(int x, int y, int r, uint16_t c) { s->fillCircle(x, y - oy, r, c); }
-  void fillSmoothCircle(int x, int y, int r, uint16_t c) { s->fillSmoothCircle(x, y - oy, r, c); }
-  void fillArc(int x, int y, int r0, int r1, float a0, float a1, uint16_t c) { s->fillArc(x, y - oy, r0, r1, a0, a1, c); }
-  void fillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t c) { s->fillTriangle(x0, y0 - oy, x1, y1 - oy, x2, y2 - oy, c); }
+  void drawPixel(int x, int y, uint16_t c) { s->drawPixel(x + ox, y - oy, c); }
+  void drawLine(int x0, int y0, int x1, int y1, uint16_t c) { s->drawLine(x0 + ox, y0 - oy, x1 + ox, y1 - oy, c); }
+  void drawWideLine(int x0, int y0, int x1, int y1, float w, uint16_t c) { s->drawWideLine(x0 + ox, y0 - oy, x1 + ox, y1 - oy, w, c); }
+  void drawRect(int x, int y, int w, int h, uint16_t c) { s->drawRect(x + ox, y - oy, w, h, c); }
+  void fillRect(int x, int y, int w, int h, uint16_t c) { s->fillRect(x + ox, y - oy, w, h, c); }
+  void drawRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->drawRoundRect(x + ox, y - oy, w, h, r, c); }
+  void fillRoundRect(int x, int y, int w, int h, int r, uint16_t c) { s->fillRoundRect(x + ox, y - oy, w, h, r, c); }
+  void drawCircle(int x, int y, int r, uint16_t c) { s->drawCircle(x + ox, y - oy, r, c); }
+  void fillCircle(int x, int y, int r, uint16_t c) { s->fillCircle(x + ox, y - oy, r, c); }
+  void fillSmoothCircle(int x, int y, int r, uint16_t c) { s->fillSmoothCircle(x + ox, y - oy, r, c); }
+  void fillArc(int x, int y, int r0, int r1, float a0, float a1, uint16_t c) { s->fillArc(x + ox, y - oy, r0, r1, a0, a1, c); }
+  void fillTriangle(int x0, int y0, int x1, int y1, int x2, int y2, uint16_t c) { s->fillTriangle(x0 + ox, y0 - oy, x1 + ox, y1 - oy, x2 + ox, y2 - oy, c); }
   void setTextSize(float sz) { s->setTextSize(sz); }
   void setTextColor(uint16_t fg) { s->setTextColor(fg); }
   void setTextColor(uint16_t fg, uint16_t bg) { s->setTextColor(fg, bg); }
-  void setCursor(int x, int y) { s->setCursor(x, y - oy); }
+  void setCursor(int x, int y) { s->setCursor(x + ox, y - oy); }
   void print(const String& txt) { s->print(txt); }
   void print(const char* txt) { s->print(txt); }
-  void drawJpgMem(const uint8_t* data, uint32_t len, int x, int y) { s->drawJpg(data, len, x, y - oy); }
+  void drawJpgMem(const uint8_t* data, uint32_t len, int x, int y) { s->drawJpg(data, len, x + ox, y - oy); }
 };
 
 WebServer server(80);
@@ -169,25 +186,27 @@ String devId = "";
 
 // ================= PER-SCREEN CALIBRATION ENGINE =================
 struct ScreenCal {
-  uint8_t invert;      // 0/1
-  uint8_t bgr;         // 0/1
-  uint8_t vcom;        // 0..63 or 255 = panel default
-  uint8_t gammaPreset; // 0..3 (GAMSET 0x26)
-  uint8_t rGain;       // 50..150 (%)
-  uint8_t gGain;       // 50..150 (%)
-  uint8_t bGain;       // 50..150 (%)
-  uint8_t gamma100;    // 60..180 (0.60..1.80)
-  uint8_t blackLift;   // 0..40
-  uint8_t sat;         // 50..150 (%)
+  uint8_t invert;
+  uint8_t bgr;
+  uint8_t vcom;
+  uint8_t gammaPreset;
+  uint8_t rGain;
+  uint8_t gGain;
+  uint8_t bGain;
+  uint8_t gamma100;
+  uint8_t blackLift;
+  uint8_t sat;
+  uint8_t geom;
+  int8_t  offX;
+  int8_t  offY;
 };
 struct CalStore { uint8_t magic; ScreenCal scr[2]; };
 
 CalStore calStore;
 uint8_t lutR[2][32], lutG[2][64], lutB[2][32];
-int calPattern = 0; // 0=Off, 1=Bars, 2=R, 3=G, 4=B, 5=W, 6=Gray15, 7=Gradient, 8=Grid, 9=Photo
-int calTarget  = 0; // 0=Upper, 1=Lower, 2=Both
+int calPattern = 0, calTarget = 0;
 
-void saveCalFS() { File f = LittleFS.open("/cal2.dat", "w"); if (f) { f.write((uint8_t*)&calStore, sizeof(calStore)); f.close(); } }
+void saveCalFS() { File f = LittleFS.open("/cal4.dat", "w"); if (f) { f.write((uint8_t*)&calStore, sizeof(calStore)); f.close(); } }
 
 void rebuildCalLut(int s) {
   ScreenCal& c = calStore.scr[s];
@@ -221,9 +240,9 @@ void applyHwPanelCal(int s) {
 }
 
 void seedDefaultCal() {
-  calStore.magic = 0xC2;
-  calStore.scr[0] = {1, 0, 255, 0, 100, 100, 100, 100, 0, 100}; // ST7789 IPS invert=1
-  calStore.scr[1] = {0, 0, 255, 0, 100, 100, 100, 100, 0, 100}; // ST7735S invert=0
+  calStore.magic = 0xC4;
+  calStore.scr[0] = {1, 0, 255, 0, 100, 100, 100, 100, 0, 100, 0, 0, 0};
+  calStore.scr[1] = {0, 0, 255, 0, 100, 100, 100, 100, 0, 100, 0, 0, 0};
   saveCalFS();
 }
 
@@ -234,7 +253,7 @@ bool calIsNeutral(int s) {
 }
 
 inline uint16_t cal565(uint16_t c, int s) {
-  if (c == 0) return 0; // Keep bezel-black #000000 pure black
+  if (c == 0) return 0;
   uint8_t r = lutR[s][(c >> 11) & 31];
   uint8_t g = lutG[s][(c >> 5)  & 63];
   uint8_t b = lutB[s][c & 31];
@@ -253,6 +272,7 @@ inline uint16_t cal565(uint16_t c, int s) {
 void applyCalToSprite(lgfx::LGFX_Sprite& sp, int s, bool isBigEnd) {
   if (calIsNeutral(s)) return;
   uint16_t* buf = (uint16_t*)sp.getBuffer();
+  if (!buf) return;
   uint32_t cnt = (uint32_t)sp.width() * sp.height();
   if (isBigEnd) {
     for (uint32_t i = 0; i < cnt; i++) {
@@ -272,6 +292,7 @@ bool isMuted = false;
 int masterVol = 80;
 bool vibeEnabled = true;
 int masterVibe = 100;
+bool vibeAutoSync = false;
 bool volOsdActive = false;
 unsigned long volOsdUntil = 0;
 bool volChangedWhileHeld = false;
@@ -291,17 +312,20 @@ unsigned long lastPotReadTime = 0;
 void setupBacklightPWM() {
   #if ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcAttach(TFT_BLK, 5000, 8);
+    ledcAttach(TFT2_BLK, 5000, 8);
   #else
-    ledcSetup(0, 5000, 8);
-    ledcAttachPin(TFT_BLK, 0);
+    ledcSetup(0, 5000, 8); ledcAttachPin(TFT_BLK, 0);
+    ledcSetup(1, 5000, 8); ledcAttachPin(TFT2_BLK, 1);
   #endif
 }
 
 void setBacklightPWM(uint8_t duty) {
   #if ESP_ARDUINO_VERSION_MAJOR >= 3
     ledcWrite(TFT_BLK, duty);
+    ledcWrite(TFT2_BLK, duty);
   #else
     ledcWrite(0, duty);
+    ledcWrite(1, duty);
   #endif
 }
 
@@ -339,7 +363,7 @@ unsigned long lastScrollTime = 0;
 bool lastBtnReading = HIGH, holdTriggered = false;
 unsigned long btnPressTime = 0;
 
-// ================= AUDIO & HAPTIC ENGINES =================
+// ================= AUDIO & HAPTIC ENGINES (+ AUDIO-TO-VIBE) =================
 #define MAX_SFX_STEPS 36
 #define MAX_VIBE_STEPS 16
 #define MAX_WAV_BYTES 16000
@@ -350,7 +374,7 @@ struct SfxStore { uint8_t magic; SfxSlot slots[4]; };
 
 struct VibeStep  { uint8_t pwr; uint16_t ms; };
 struct VibeSlot  { char name[15]; uint8_t count; VibeStep steps[MAX_VIBE_STEPS]; };
-struct VibeStore { uint8_t magic; uint8_t enabled; uint8_t strength; VibeSlot slots[4]; };
+struct VibeStore { uint8_t magic; uint8_t enabled; uint8_t strength; uint8_t autoSync; VibeSlot slots[4]; };
 
 SfxStore sfxStore;
 SfxSlot previewSlot;
@@ -364,7 +388,7 @@ bool vibeIsPreview = false;
 int activeVibeIdx = -1, vibeStep = 0;
 unsigned long vibeStepStart = 0;
 
-uint8_t wavBuf[MAX_WAV_BYTES];
+uint8_t* wavBuf = nullptr;
 int loadedWavSlot = -1;
 uint32_t loadedWavLen = 0;
 esp_timer_handle_t pcmTimer = nullptr;
@@ -414,7 +438,7 @@ void setVibePWM(uint8_t pwr) {
 }
 
 void pcmTimerCb(void* arg) {
-  if (!pcmPlaying) return;
+  if (!pcmPlaying || !wavBuf) return;
   if (pcmPos >= loadedWavLen) {
     pcmPlaying = false;
     #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -440,12 +464,8 @@ void setupAudioAndVibePWM() {
     ledcAttach(VIBE_PIN, 1000, 8);
     ledcWrite(VIBE_PIN, 0);
   #else
-    ledcSetup(2, 2000, 10);
-    ledcAttachPin(SPEAKER_PIN, 2);
-    ledcWrite(2, 0);
-    ledcSetup(4, 1000, 8);
-    ledcAttachPin(VIBE_PIN, 4);
-    ledcWrite(4, 0);
+    ledcSetup(2, 2000, 10); ledcAttachPin(SPEAKER_PIN, 2); ledcWrite(2, 0);
+    ledcSetup(4, 1000, 8);  ledcAttachPin(VIBE_PIN, 4);    ledcWrite(4, 0);
   #endif
   esp_timer_create_args_t targs = {};
   targs.callback = &pcmTimerCb;
@@ -464,7 +484,7 @@ void stopAllAudio() {
 String wavFilePath(int idx) { return "/wav_" + String(idx) + ".pcm"; }
 
 bool loadWavSlotFS(int idx) {
-  if (idx < 0 || idx > 3) return false;
+  if (!wavBuf || idx < 0 || idx > 3) return false;
   if (loadedWavSlot == idx && loadedWavLen > 0) return true;
   File f = LittleFS.open(wavFilePath(idx), "r");
   if (f && f.size() > 0 && f.size() <= MAX_WAV_BYTES) {
@@ -478,67 +498,82 @@ bool loadWavSlotFS(int idx) {
   return false;
 }
 
-void saveSfxFS()  { File f = LittleFS.open("/sfx2.dat", "w"); if (f) { f.write((uint8_t*)&sfxStore, sizeof(sfxStore)); f.close(); } }
-void saveVibeFS() { vibeStore.enabled = vibeEnabled ? 1 : 0; vibeStore.strength = masterVibe; File f = LittleFS.open("/vibe.dat", "w"); if (f) { f.write((uint8_t*)&vibeStore, sizeof(vibeStore)); f.close(); } }
-void saveVolFS()  { File f = LittleFS.open("/vol.dat", "w");  if (f) { f.write((uint8_t)masterVol); f.close(); } }
-void loadVolFS()  { if (LittleFS.exists("/vol.dat")) { File f = LittleFS.open("/vol.dat", "r"); if (f && f.size() == 1) masterVol = constrain(f.read(), 0, 100); if (f) f.close(); } }
-void saveNameFS() { File f = LittleFS.open("/name.dat", "w"); if (f) { f.print(devName); f.close(); } }
+void saveSfxFS()  { File f = LittleFS.open("/sfx2.dat", "w");  if (f) { f.write((uint8_t*)&sfxStore, sizeof(sfxStore)); f.close(); } }
+void saveVibeFS() { vibeStore.enabled = vibeEnabled ? 1 : 0; vibeStore.strength = masterVibe; vibeStore.autoSync = vibeAutoSync ? 1 : 0; File f = LittleFS.open("/vibe2.dat", "w"); if (f) { f.write((uint8_t*)&vibeStore, sizeof(vibeStore)); f.close(); } }
+void saveVolFS()  { File f = LittleFS.open("/vol.dat", "w");   if (f) { f.write((uint8_t)masterVol); f.close(); } }
+void loadVolFS()  { if (LittleFS.exists("/vol.dat"))  { File f = LittleFS.open("/vol.dat", "r");  if (f && f.size() == 1) masterVol = constrain(f.read(), 0, 100); if (f) f.close(); } }
+void saveNameFS() { File f = LittleFS.open("/name.dat", "w");  if (f) { f.print(devName); f.close(); } }
 void loadNameFS() { if (LittleFS.exists("/name.dat")) { File f = LittleFS.open("/name.dat", "r"); if (f) { size_t n = f.readBytes(devName, 16); devName[n] = 0; f.close(); } } }
 
 void seedDefaultSfx() {
   sfxStore.magic = 0xF2;
   memset(sfxStore.slots, 0, sizeof(sfxStore.slots));
-  strcpy(sfxStore.slots[0].name, "Bassy Thock");
-  sfxStore.slots[0].mode = 0; sfxStore.slots[0].count = 2;
-  sfxStore.slots[0].steps[0] = {420, 110, 2};
-  sfxStore.slots[0].steps[1] = {145, 128, 3};
-
-  strcpy(sfxStore.slots[1].name, "2-Stage Switch");
-  sfxStore.slots[1].mode = 0; sfxStore.slots[1].count = 3;
-  sfxStore.slots[1].steps[0] = {180, 128, 6};
-  sfxStore.slots[1].steps[1] = {0,   0,   4};
-  sfxStore.slots[1].steps[2] = {340, 115, 5};
-
-  strcpy(sfxStore.slots[2].name, "Warm Marimba");
-  sfxStore.slots[2].mode = 0; sfxStore.slots[2].count = 9;
+  strcpy(sfxStore.slots[0].name, "Bassy Thock");    sfxStore.slots[0].mode = 0; sfxStore.slots[0].count = 2; sfxStore.slots[0].steps[0] = {420,110,2}; sfxStore.slots[0].steps[1] = {145,128,3};
+  strcpy(sfxStore.slots[1].name, "2-Stage Switch"); sfxStore.slots[1].mode = 0; sfxStore.slots[1].count = 3; sfxStore.slots[1].steps[0] = {180,128,6}; sfxStore.slots[1].steps[1] = {0,0,4}; sfxStore.slots[1].steps[2] = {340,115,5};
+  strcpy(sfxStore.slots[2].name, "Warm Marimba");   sfxStore.slots[2].mode = 0; sfxStore.slots[2].count = 9;
   ToneStep alm[9] = {{262,125,75},{330,125,75},{392,125,75},{523,128,130},{0,0,65},{262,125,75},{330,125,75},{392,125,75},{523,128,190}};
   memcpy(sfxStore.slots[2].steps, alm, sizeof(alm));
-
-  strcpy(sfxStore.slots[3].name, "Tilt Tick");
-  sfxStore.slots[3].mode = 0; sfxStore.slots[3].count = 2;
-  sfxStore.slots[3].steps[0] = {380, 95, 2};
-  sfxStore.slots[3].steps[1] = {135, 115, 3};
+  strcpy(sfxStore.slots[3].name, "Tilt Tick");      sfxStore.slots[3].mode = 0; sfxStore.slots[3].count = 2; sfxStore.slots[3].steps[0] = {380,95,2}; sfxStore.slots[3].steps[1] = {135,115,3};
   saveSfxFS();
 }
 
 void seedDefaultVibe() {
-  vibeStore.magic = 0x71;
+  vibeStore.magic = 0x72;
   vibeEnabled = true;
   masterVibe = 100;
+  vibeAutoSync = false;
   memset(vibeStore.slots, 0, sizeof(vibeStore.slots));
-
-  strcpy(vibeStore.slots[0].name, "iPod Click");
-  vibeStore.slots[0].count = 1;
-  vibeStore.slots[0].steps[0] = {220, 16};
-
-  strcpy(vibeStore.slots[1].name, "2-Stage Tap");
-  vibeStore.slots[1].count = 3;
-  vibeStore.slots[1].steps[0] = {255, 18};
-  vibeStore.slots[1].steps[1] = {0,   22};
-  vibeStore.slots[1].steps[2] = {170, 12};
-
-  strcpy(vibeStore.slots[2].name, "Triple Alert");
-  vibeStore.slots[2].count = 5;
-  vibeStore.slots[2].steps[0] = {255, 160};
-  vibeStore.slots[2].steps[1] = {0,   90};
-  vibeStore.slots[2].steps[2] = {255, 160};
-  vibeStore.slots[2].steps[3] = {0,   90};
-  vibeStore.slots[2].steps[4] = {255, 220};
-
-  strcpy(vibeStore.slots[3].name, "Soft Ratchet");
-  vibeStore.slots[3].count = 1;
-  vibeStore.slots[3].steps[0] = {180, 13};
+  strcpy(vibeStore.slots[0].name, "iPod Click");   vibeStore.slots[0].count = 1; vibeStore.slots[0].steps[0] = {220, 16};
+  strcpy(vibeStore.slots[1].name, "2-Stage Tap");  vibeStore.slots[1].count = 3; vibeStore.slots[1].steps[0] = {255, 18}; vibeStore.slots[1].steps[1] = {0, 22}; vibeStore.slots[1].steps[2] = {170, 12};
+  strcpy(vibeStore.slots[2].name, "Triple Alert"); vibeStore.slots[2].count = 5; vibeStore.slots[2].steps[0] = {255, 160}; vibeStore.slots[2].steps[1] = {0, 90}; vibeStore.slots[2].steps[2] = {255, 160}; vibeStore.slots[2].steps[3] = {0, 90}; vibeStore.slots[2].steps[4] = {255, 220};
+  strcpy(vibeStore.slots[3].name, "Soft Ratchet"); vibeStore.slots[3].count = 1; vibeStore.slots[3].steps[0] = {180, 13};
   saveVibeFS();
+}
+
+void buildVibeFromAudioSlot(int slotIdx, VibeSlot& dst) {
+  slotIdx = constrain(slotIdx, 0, 3);
+  const SfxSlot& sl = sfxStore.slots[slotIdx];
+  snprintf(dst.name, 15, "A:%s", sl.name);
+  dst.count = 0;
+
+  if (sl.mode == 1 && loadWavSlotFS(slotIdx) && loadedWavLen > 0) {
+    uint8_t chunks = min(14, max(1, (int)(loadedWavLen / 480)));
+    uint32_t stepSz = loadedWavLen / chunks;
+    uint16_t chunkMs = max(20, (int)((stepSz * 1000UL) / 8000UL));
+    for (uint8_t c = 0; c < chunks && dst.count < MAX_VIBE_STEPS; c++) {
+      uint32_t peak = 0;
+      for (uint32_t i = c * stepSz; i < (c + 1) * stepSz && i < loadedWavLen; i++) {
+        uint32_t d = abs((int)wavBuf[i] - 128);
+        if (d > peak) peak = d;
+      }
+      uint8_t pwr = (peak > 14) ? (uint8_t)constrain(map((int)peak, 14, 127, 110, 255), 0, 255) : 0;
+      if (dst.count > 0 && ((dst.steps[dst.count - 1].pwr > 0) == (pwr > 0))) {
+        dst.steps[dst.count - 1].ms = min(2000, dst.steps[dst.count - 1].ms + chunkMs);
+        if (pwr > dst.steps[dst.count - 1].pwr) dst.steps[dst.count - 1].pwr = pwr;
+      } else {
+        dst.steps[dst.count++] = {pwr, chunkMs};
+      }
+    }
+  } else {
+    int stride = max(1, (int)((sl.count + MAX_VIBE_STEPS - 1) / MAX_VIBE_STEPS));
+    for (int i = 0; i < sl.count && dst.count < MAX_VIBE_STEPS; i += stride) {
+      uint32_t totalMs = 0; uint8_t maxPwr = 0;
+      for (int k = i; k < i + stride && k < sl.count; k++) {
+        totalMs += sl.steps[k].ms;
+        if (sl.steps[k].freq > 0 && sl.steps[k].duty > 0) {
+          uint8_t p = (uint8_t)constrain(map((int)sl.steps[k].duty, 1, 128, 100, 255), 90, 255);
+          if (p > maxPwr) maxPwr = p;
+        }
+      }
+      uint16_t ms = (uint16_t)constrain((int)totalMs, (maxPwr > 0 ? 12 : 1), 2000);
+      if (dst.count > 0 && ((dst.steps[dst.count - 1].pwr > 0) == (maxPwr > 0))) {
+        dst.steps[dst.count - 1].ms = min(2000, dst.steps[dst.count - 1].ms + ms);
+        if (maxPwr > dst.steps[dst.count - 1].pwr) dst.steps[dst.count - 1].pwr = maxPwr;
+      } else {
+        dst.steps[dst.count++] = {maxPwr, ms};
+      }
+    }
+  }
 }
 
 void triggerVibe(int slotIdx, bool usePreview, int trackNum, bool isShortTick = false) {
@@ -589,7 +624,12 @@ void triggerSfx(int slotIdx, bool usePreview, int trackNum, bool isShortTick = f
 
 void playSound(int trackNum, bool isShortTick = false) {
   int idx = constrain(trackNum - 1, 0, 3);
-  triggerVibe(idx, false, trackNum, isShortTick);
+  if (vibeAutoSync && !isMuted && masterVol > 0) {
+    buildVibeFromAudioSlot(idx, vibePreview);
+    triggerVibe(idx, true, trackNum, isShortTick);
+  } else {
+    triggerVibe(idx, false, trackNum, isShortTick);
+  }
   triggerSfx(idx, false, trackNum, isShortTick);
 }
 
@@ -633,6 +673,7 @@ void updateAudioAndVibe() {
 #define MAX_CODE_PILLS  4
 #define MAX_CODE_LEN    650
 #define MAX_PHOTOS      3
+#define MAX_CUSTOM_PETS 3
 
 struct CustomApp { char name[13]; uint8_t type; uint8_t target; uint8_t colorIdx; };
 struct AppStore  { uint8_t magic; uint8_t count; CustomApp apps[MAX_CUSTOM_APPS]; };
@@ -642,20 +683,25 @@ struct AnimIndex { uint8_t magic; uint8_t count; AnimMeta items[MAX_SAVED_ANIMS]
 struct CodeMeta  { uint8_t magic; uint8_t count; char names[MAX_CODE_PILLS][13]; uint8_t partners[MAX_CODE_PILLS]; };
 struct PhotoMeta { char name[13]; uint8_t valid; uint8_t partner; };
 struct PhotoIndex{ uint8_t magic; PhotoMeta items[MAX_PHOTOS]; };
+struct PetIndex  { uint8_t magic; PhotoMeta items[MAX_CUSTOM_PETS]; };
 
 AppStore store;
 LayoutConfig layout;
 AnimIndex animIdx;
 CodeMeta uCodeMeta, lCodeMeta;
-PhotoIndex photoIdx;
+PhotoIndex photoIdx, lPhotoIdx;
+PetIndex petIdx;
 
 char uScripts[MAX_CODE_PILLS][MAX_CODE_LEN];
 char lScripts[MAX_CODE_PILLS][MAX_CODE_LEN];
 int  uCodeVal[MAX_CODE_PILLS] = {1, 1, 0, 0};
 bool uCodeRun[MAX_CODE_PILLS] = {false};
 
-uint16_t animBuf[MAX_ANIM_FRAMES][576];
-int loadedAnimSlot = -1, upAnimFrame = 0, loAnimFrame = 0;
+// Concurrent Upper + Lower Animation Buffers (9.2KB each on heap, 0B in .dram0.bss)
+uint16_t* animBufU = nullptr;
+uint16_t* animBufL = nullptr;
+int loadedAnimSlotU = -1, loadedAnimSlotL = -1;
+int upAnimFrame = 0, loAnimFrame = 0;
 unsigned long lastUpAnimTick = 0, lastLoAnimTick = 0;
 bool upAnimPlaying = true;
 int custVal[MAX_CUSTOM_APPS] = {0};
@@ -671,6 +717,309 @@ const uint8_t FONT_5X7[11][7] = {
   {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{0,2,2,0,2,2,0}
 };
 
+// ================= PS1 LOW-POLY 3D PET ENGINE =================
+#define MAX_PET_VERTS 150
+#define MAX_PET_TRIS  220
+
+struct PetVert { int8_t x, y, z; uint8_t part; }; // part: 0=Body, 1=Head, 2=Tail/Back, 3=Limbs
+struct PetTri  { uint8_t a, b, c, pal; };
+struct PetMesh {
+  char name[13];
+  uint8_t vCount;
+  uint16_t tCount;
+  uint16_t palette[16];
+  PetVert verts[MAX_PET_VERTS];
+  PetTri  tris[MAX_PET_TRIS];
+};
+struct DrawTri { uint16_t idx; int16_t z; uint16_t col; };
+struct PetScratch {
+  int16_t sx[MAX_PET_VERTS], sy[MAX_PET_VERTS], sz[MAX_PET_VERTS];
+  DrawTri vis[MAX_PET_TRIS];
+  uint16_t visCount;
+};
+
+PetMesh* activePetMesh = nullptr;
+PetScratch petScratch;
+int loadedPetId = -1;
+float petYaw = 0.45f, petX = 0.0f, petY = 12.0f, petVx = 0.0f, petVy = 0.0f;
+float petHappyT = 0.0f;
+bool petSleeping = false;
+unsigned long lastPetFrameMs = 0;
+
+uint16_t shadeRgb565(uint16_t col, float shade) {
+  int r = (col >> 11) & 31, g = (col >> 5) & 63, b = col & 31;
+  r = constrain((int)roundf(r * shade), 0, 31);
+  g = constrain((int)roundf(g * shade), 0, 63);
+  b = constrain((int)roundf(b * shade), 0, 31);
+  uint16_t out = (r << 11) | (g << 5) | b;
+  return out ? out : 0x0821;
+}
+
+void petAddTri(PetMesh* m, uint8_t a, uint8_t b, uint8_t c, uint8_t pal) {
+  if (m->tCount < MAX_PET_TRIS) m->tris[m->tCount++] = {a, b, c, pal};
+}
+
+void petAddBox(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
+  if (m->vCount + 8 > MAX_PET_VERTS || m->tCount + 12 > MAX_PET_TRIS) return;
+  uint8_t b = m->vCount;
+  m->verts[b+0] = {(int8_t)(cx-rx),(int8_t)(cy+ry),(int8_t)(cz-rz),part};
+  m->verts[b+1] = {(int8_t)(cx+rx),(int8_t)(cy+ry),(int8_t)(cz-rz),part};
+  m->verts[b+2] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
+  m->verts[b+3] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
+  m->verts[b+4] = {(int8_t)(cx-rx),(int8_t)(cy+ry),(int8_t)(cz+rz),part};
+  m->verts[b+5] = {(int8_t)(cx+rx),(int8_t)(cy+ry),(int8_t)(cz+rz),part};
+  m->verts[b+6] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
+  m->verts[b+7] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
+  m->vCount += 8;
+  petAddTri(m,b+4,b+5,b+6,pal); petAddTri(m,b+4,b+6,b+7,pal); // Front (+Z)
+  petAddTri(m,b+1,b+0,b+3,pal); petAddTri(m,b+1,b+3,b+2,pal); // Back (-Z)
+  petAddTri(m,b+0,b+1,b+5,pal); petAddTri(m,b+0,b+5,b+4,pal); // Top (+Y)
+  petAddTri(m,b+7,b+6,b+2,pal); petAddTri(m,b+7,b+2,b+3,pal); // Bottom (-Y)
+  petAddTri(m,b+5,b+1,b+2,pal); petAddTri(m,b+5,b+2,b+6,pal); // Right (+X)
+  petAddTri(m,b+0,b+4,b+7,pal); petAddTri(m,b+0,b+7,b+3,pal); // Left (-X)
+}
+
+void petAddPyramid(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
+  if (m->vCount + 5 > MAX_PET_VERTS || m->tCount + 6 > MAX_PET_TRIS) return;
+  uint8_t b = m->vCount;
+  m->verts[b+0] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
+  m->verts[b+1] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
+  m->verts[b+2] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
+  m->verts[b+3] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
+  m->verts[b+4] = {(int8_t)cx,(int8_t)(cy+ry),(int8_t)cz,part};
+  m->vCount += 5;
+  petAddTri(m,b+4,b+2,b+3,pal); petAddTri(m,b+4,b+1,b+2,pal);
+  petAddTri(m,b+4,b+0,b+1,pal); petAddTri(m,b+4,b+3,b+0,pal);
+  petAddTri(m,b+3,b+2,b+1,pal); petAddTri(m,b+3,b+1,b+0,pal);
+}
+
+void petAddOcta(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
+  if (m->vCount + 6 > MAX_PET_VERTS || m->tCount + 8 > MAX_PET_TRIS) return;
+  uint8_t b = m->vCount;
+  m->verts[b+0] = {(int8_t)cx,(int8_t)(cy+ry),(int8_t)cz,part};
+  m->verts[b+1] = {(int8_t)cx,(int8_t)(cy-ry),(int8_t)cz,part};
+  m->verts[b+2] = {(int8_t)cx,(int8_t)cy,(int8_t)(cz+rz),part};
+  m->verts[b+3] = {(int8_t)cx,(int8_t)cy,(int8_t)(cz-rz),part};
+  m->verts[b+4] = {(int8_t)(cx+rx),(int8_t)cy,(int8_t)cz,part};
+  m->verts[b+5] = {(int8_t)(cx-rx),(int8_t)cy,(int8_t)cz,part};
+  m->vCount += 6;
+  petAddTri(m,b+0,b+4,b+2,pal); petAddTri(m,b+0,b+3,b+4,pal);
+  petAddTri(m,b+0,b+5,b+3,pal); petAddTri(m,b+0,b+2,b+5,pal);
+  petAddTri(m,b+1,b+2,b+4,pal); petAddTri(m,b+1,b+4,b+3,pal);
+  petAddTri(m,b+1,b+3,b+5,pal); petAddTri(m,b+1,b+5,b+2,pal);
+}
+
+String petFilePath(int i) { return "/pet_" + String(i) + ".bin"; }
+
+void buildBuiltinPet(int id) {
+  if (!activePetMesh) return;
+  PetMesh* m = activePetMesh;
+  memset(m, 0, sizeof(PetMesh));
+  if (id == 27) { // PS1 CAT (Shimeji)
+    strcpy(m->name, "PS1 CAT");
+    m->palette[0] = 0xFD20; // Orange fur
+    m->palette[1] = 0xFFFF; // White paws/muzzle/belly
+    m->palette[2] = 0xFBB2; // Pink nose/ears
+    m->palette[3] = 0x18E3; // Dark eyes
+    m->palette[4] = 0x07FF; // Cyan collar
+    m->palette[5] = 0xFFE0; // Gold bell
+    petAddBox(m,  0, -14,  0, 18, 16, 15, 0, 0); // Torso
+    petAddBox(m,  0, -16, 14, 10, 11,  3, 0, 1); // White chest
+    petAddBox(m,  0,   3,  1, 19,  3, 16, 0, 4); // Collar
+    petAddBox(m,  0,   1, 19,  4,  4,  4, 0, 5); // Bell
+    petAddBox(m,  0,  25,  4, 24, 19, 20, 1, 0); // Head
+    petAddBox(m,  0,  16, 24, 13,  7,  4, 1, 1); // Muzzle
+    petAddBox(m,  0,  20, 28,  4,  3,  2, 1, 2); // Pink nose
+    petAddBox(m,-11,  27, 24,  4,  5,  2, 1, 3); // Left eye
+    petAddBox(m, 11,  27, 24,  4,  5,  2, 1, 3); // Right eye
+    petAddPyramid(m,-16, 51,  4, 9, 10, 8, 1, 0);// Left ear
+    petAddPyramid(m, 16, 51,  4, 9, 10, 8, 1, 0);// Right ear
+    petAddBox(m,  0, -10,-26,  5, 13, 12, 2, 0); // Tail base
+    petAddBox(m,  0,  12,-35,  4, 12,  4, 2, 1); // Tail white tip
+    petAddBox(m,-13, -34,  9,  6,  6,  7, 3, 1); // Front paws
+    petAddBox(m, 13, -34,  9,  6,  6,  7, 3, 1);
+    petAddBox(m,-13, -34, -9,  6,  6,  7, 3, 0); // Back paws
+    petAddBox(m, 13, -34, -9,  6,  6,  7, 3, 0);
+  } else if (id == 28) { // PS1 ROBO
+    strcpy(m->name, "PS1 ROBO");
+    m->palette[0] = 0xBDF7; // Silver steel
+    m->palette[1] = 0x3186; // Dark joints
+    m->palette[2] = 0x07FF; // Cyan visor
+    m->palette[3] = 0xFD20; // Amber badge
+    petAddBox(m,  0, -12,  0, 19, 18, 14, 0, 0); // Torso
+    petAddBox(m,  0, -12, 15,  8,  7,  2, 0, 3); // Chest core
+    petAddBox(m,  0,  26,  0, 21, 16, 17, 1, 0); // Head
+    petAddBox(m,  0,  26, 17, 16,  8,  2, 1, 2); // Glowing visor
+    petAddBox(m,  0,  49,  0,  2,  8,  2, 1, 1); // Antenna stem
+    petAddOcta(m, 0,  60,  0,  6,  6,  6, 1, 3); // Antenna tip
+    petAddBox(m,-25, -10,  2,  6, 14,  6, 3, 1); // Left arm
+    petAddBox(m, 25, -10,  2,  6, 14,  6, 3, 1); // Right arm
+    petAddBox(m,-10, -37,  0,  7,  8,  9, 3, 1); // Left foot
+    petAddBox(m, 10, -37,  0,  7,  8,  9, 3, 1); // Right foot
+    petAddBox(m,  0, -10,-18, 12, 12,  5, 2, 1); // Backpack
+  } else { // PS1 GEM
+    strcpy(m->name, "PS1 GEM");
+    m->palette[0] = 0x07FF; // Cyan crystal
+    m->palette[1] = 0xF81F; // Magenta core
+    m->palette[2] = 0xFFE0; // Gold shards
+    petAddOcta(m,  0,  4, 0, 32, 46, 32, 0, 0);
+    petAddOcta(m,  0, 56, 0, 11, 14, 11, 1, 1);
+    petAddOcta(m,-42, -6, 0, 8, 12, 8, 2, 2);
+    petAddOcta(m, 42, -6, 0, 8, 12, 8, 3, 2);
+  }
+}
+
+bool ensurePetLoaded(int pillId) {
+  if (!activePetMesh) return false;
+  if (loadedPetId == pillId) return true;
+  if (pillId >= 27 && pillId <= 29) {
+    buildBuiltinPet(pillId);
+    loadedPetId = pillId;
+    return true;
+  }
+  if (pillId >= 30 && pillId < 30 + MAX_CUSTOM_PETS) {
+    int slot = pillId - 30;
+    File f = LittleFS.open(petFilePath(slot), "r");
+    if (f && f.size() == sizeof(PetMesh)) {
+      f.read((uint8_t*)activePetMesh, sizeof(PetMesh));
+      f.close();
+      loadedPetId = pillId;
+      return true;
+    }
+    if (f) f.close();
+  }
+  buildBuiltinPet(27);
+  loadedPetId = pillId;
+  return true;
+}
+
+void preparePetFrame(int pillId) {
+  if (!ensurePetLoaded(pillId)) return;
+  const PetMesh* m = activePetMesh;
+  float t = millis() * 0.0035f;
+  float yaw = petYaw + (petSleeping ? 0.0f : sinf(t * 0.55f) * 0.14f);
+  float pitch = petSleeping ? 0.35f : 0.15f + (petVy * -0.02f);
+  float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+
+  float bodyBob = petSleeping ? (sinf(t * 0.6f) * 1.5f + 16.0f) : (fabsf(sinf(t)) * -3.5f - petHappyT * 14.0f);
+  float headNod = petSleeping ? 0.25f : sinf(t * 1.3f) * 0.12f;
+  float tailWag = petSleeping ? 0.0f : sinf(t * 2.8f) * 0.35f;
+  float limbKick = (fabsf(petVx) > 0.6f || petHappyT > 0.05f) ? sinf(t * 4.5f) * 6.0f : 0.0f;
+
+  for (int i = 0; i < m->vCount && i < MAX_PET_VERTS; i++) {
+    float x = m->verts[i].x, y = m->verts[i].y, z = m->verts[i].z;
+    uint8_t part = m->verts[i].part;
+    if (part == 1) { // Head nod
+      float c = cosf(headNod), s = sinf(headNod), ny = y * c - z * s, nz = y * s + z * c;
+      y = ny + (petSleeping ? -8.0f : 0.0f); z = nz;
+    } else if (part == 2) { // Tail wag
+      float c = cosf(tailWag), s = sinf(tailWag), nx = x * c - z * s, nz = x * s + z * c;
+      x = nx; z = nz;
+    } else if (part == 3) { // Paws / limbs kick
+      y += (x < 0 ? limbKick : -limbKick);
+    }
+
+    // Rotate Yaw (Y) then Pitch (X)
+    float rx = x * cy + z * sy;
+    float rz = -x * sy + z * cy;
+    float ry = y * cp - rz * sp;
+    float fz = y * sp + rz * cp;
+
+    float persp = 240.0f / (240.0f - fz * 0.65f);
+    // PS1 subtle 2px integer snap for crisp retro look
+    int16_t px = (int16_t)roundf(120.0f + petX + rx * persp);
+    int16_t py = (int16_t)roundf(122.0f + petY + bodyBob - ry * persp);
+    petScratch.sx[i] = px & ~1;
+    petScratch.sy[i] = py & ~1;
+    petScratch.sz[i] = (int16_t)fz;
+  }
+
+  petScratch.visCount = 0;
+  for (int i = 0; i < m->tCount && i < MAX_PET_TRIS; i++) {
+    const PetTri& tr = m->tris[i];
+    if (tr.a >= m->vCount || tr.b >= m->vCount || tr.c >= m->vCount) continue;
+    int32_t x0 = petScratch.sx[tr.a], y0 = petScratch.sy[tr.a];
+    int32_t x1 = petScratch.sx[tr.b], y1 = petScratch.sy[tr.b];
+    int32_t x2 = petScratch.sx[tr.c], y2 = petScratch.sy[tr.c];
+    int32_t cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (cross <= 0) continue; // Backface cull
+
+    // Simple 2D/3D directional shading
+    int32_t zAvg = ((int32_t)petScratch.sz[tr.a] + petScratch.sz[tr.b] + petScratch.sz[tr.c]) / 3;
+    float nx = (float)((y1 - y0) * (petScratch.sz[tr.c] - petScratch.sz[tr.a]) - (petScratch.sz[tr.b] - petScratch.sz[tr.a]) * (y2 - y0));
+    float ny = (float)((petScratch.sz[tr.b] - petScratch.sz[tr.a]) * (x2 - x0) - (x1 - x0) * (petScratch.sz[tr.c] - petScratch.sz[tr.a]));
+    float nz = (float)cross;
+    float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1.0f;
+    float dot = (nx * -0.35f + ny * -0.55f + nz * 0.75f) / len;
+    float shade = constrain(0.42f + max(0.0f, dot) * 0.72f, 0.35f, 1.15f);
+    if (petSleeping) shade *= 0.65f;
+
+    uint16_t baseCol = m->palette[tr.pal & 15];
+    petScratch.vis[petScratch.visCount++] = {(uint16_t)i, (int16_t)zAvg, shadeRgb565(baseCol, shade)};
+  }
+
+  // Insertion sort back-to-front (painter's algorithm)
+  for (int i = 1; i < petScratch.visCount; i++) {
+    DrawTri key = petScratch.vis[i];
+    int j = i - 1;
+    while (j >= 0 && petScratch.vis[j].z > key.z) {
+      petScratch.vis[j + 1] = petScratch.vis[j];
+      j--;
+    }
+    petScratch.vis[j + 1] = key;
+  }
+}
+
+void drawPetPass(UpperCanvas& uc) {
+  const PetMesh* m = activePetMesh;
+  if (!m) return;
+  for (int i = 0; i < petScratch.visCount; i++) {
+    const DrawTri& dt = petScratch.vis[i];
+    const PetTri& tr = m->tris[dt.idx];
+    int y0 = petScratch.sy[tr.a], y1 = petScratch.sy[tr.b], y2 = petScratch.sy[tr.c];
+    int minY = min(y0, min(y1, y2)), maxY = max(y0, max(y1, y2));
+    if (maxY < uc.oy || minY >= uc.oy + 80) continue;
+    uc.fillTriangle(petScratch.sx[tr.a], y0, petScratch.sx[tr.b], y1, petScratch.sx[tr.c], y2, dt.col);
+  }
+  if (petSleeping) {
+    uc.setTextSize(1); uc.setTextColor(0x07FF);
+    int zOff = ((millis() / 450) % 3) * 4;
+    uc.setCursor(164, 58 - zOff); uc.print("Zzz");
+  }
+}
+
+void updatePetPhysics() {
+  uint8_t up = layout.upper[currentOri];
+  if (up < 27 || up > 32) return;
+  unsigned long now = millis();
+  if (now - lastPetFrameMs < 33) return; // ~30 FPS cap
+  lastPetFrameMs = now;
+
+  if (petHappyT > 0.0f) petHappyT = max(0.0f, petHappyT - 0.06f);
+  if (!petSleeping) {
+    float rad = currentTiltAngle * PI / 180.0f;
+    float gx = sinf(rad) * 1.15f;
+    float gy = (cosf(rad) - 1.0f) * -0.9f;
+    if (abs(currentTiltAngle) > 25) {
+      petVx += gx * 0.45f;
+      petVy += (cosf(rad) * 0.45f);
+    } else {
+      petVx += -petX * 0.05f;
+      petVy += (12.0f - petY) * 0.06f;
+    }
+    petVx *= 0.88f; petVy *= 0.88f;
+    petX += petVx; petY += petVy;
+    float dist = sqrtf(petX * petX + petY * petY);
+    if (dist > 48.0f) {
+      petX = (petX / dist) * 48.0f;
+      petY = (petY / dist) * 48.0f;
+      if (fabsf(petVx) + fabsf(petVy) > 2.2f) playSound(4, true);
+      petVx *= -0.45f; petVy *= -0.45f;
+    }
+  }
+}
+
+// ================= HELPERS & FS =================
 void resetCustomRuntime(int i) {
   if (i >= 0 && i < MAX_CUSTOM_APPS) {
     custRun[i] = false;
@@ -698,21 +1047,34 @@ void parseScriptMeta(const char* src, char* outName, uint8_t* outPartner, int* o
   }
 }
 
-String animFilePath(int i)         { return "/anim_" + String(i) + ".bin"; }
-String photoFilePath(int i)        { return "/photo_" + String(i) + ".jpg"; }
-String scriptPath(char scr, int i) { return (scr == 'u' ? "/uscript_" : "/lscript_") + String(i) + ".txt"; }
+String animFilePath(int i)             { return "/anim_" + String(i) + ".bin"; }
+String photoFilePath(char scr, int i)  { return (scr == 'u' ? "/photo_" : "/lphoto_") + String(i) + ".jpg"; }
+String scriptPath(char scr, int i)     { return (scr == 'u' ? "/uscript_" : "/lscript_") + String(i) + ".txt"; }
 void saveAppsFS()     { File f = LittleFS.open("/apps.dat", "w");      if (f) { f.write((uint8_t*)&store, sizeof(store)); f.close(); } }
 void saveLayoutFS()   { File f = LittleFS.open("/layout.dat", "w");    if (f) { f.write((uint8_t*)&layout, sizeof(layout)); f.close(); } }
 void saveAnimIdxFS()  { File f = LittleFS.open("/anim_idx3.dat", "w"); if (f) { f.write((uint8_t*)&animIdx, sizeof(animIdx)); f.close(); } }
-void savePhotoIdxFS() { File f = LittleFS.open("/photo_idx.dat", "w"); if (f) { f.write((uint8_t*)&photoIdx, sizeof(photoIdx)); f.close(); } }
+void savePhotoIdxFS(char scr) { File f = LittleFS.open(scr == 'u' ? "/photo_idx.dat" : "/lphoto_idx.dat", "w"); if (f) { f.write((uint8_t*)(scr == 'u' ? &photoIdx : &lPhotoIdx), sizeof(PhotoIndex)); f.close(); } }
+void savePetIdxFS()   { File f = LittleFS.open("/pet_idx.dat", "w");   if (f) { f.write((uint8_t*)&petIdx, sizeof(petIdx)); f.close(); } }
 void saveCodeMetaFS(char scr) { File f = LittleFS.open(scr == 'u' ? "/ucode_idx2.dat" : "/lcode_idx2.dat", "w"); if (f) { f.write((uint8_t*)(scr == 'u' ? &uCodeMeta : &lCodeMeta), sizeof(CodeMeta)); f.close(); } }
 void saveScriptFS(char scr, int i) { File f = LittleFS.open(scriptPath(scr, i), "w"); if (f) { f.print(scr == 'u' ? uScripts[i] : lScripts[i]); f.close(); } }
-void saveAnimSlotFS(int idx) { if (idx < 0 || idx >= MAX_SAVED_ANIMS) return; File f = LittleFS.open(animFilePath(idx), "w"); if (f) { f.write((uint8_t*)animBuf, sizeof(animBuf)); f.close(); } loadedAnimSlot = idx; }
-bool loadAnimSlotFS(int idx) {
-  if (idx < 0 || idx >= animIdx.count) return false;
-  if (loadedAnimSlot == idx) return true;
+
+void saveAnimSlotFS(int idx, const uint16_t* src) {
+  if (!src || idx < 0 || idx >= MAX_SAVED_ANIMS) return;
+  File f = LittleFS.open(animFilePath(idx), "w");
+  if (f) { f.write((const uint8_t*)src, MAX_ANIM_FRAMES * 576 * sizeof(uint16_t)); f.close(); }
+}
+
+bool loadAnimSlotInto(int idx, uint16_t* dst, int& loadedSlotRef) {
+  if (!dst || idx < 0 || idx >= animIdx.count) return false;
+  if (loadedSlotRef == idx) return true;
   File f = LittleFS.open(animFilePath(idx), "r");
-  if (f && f.size() == sizeof(animBuf)) { f.read((uint8_t*)animBuf, sizeof(animBuf)); f.close(); loadedAnimSlot = idx; return true; }
+  size_t expect = MAX_ANIM_FRAMES * 576 * sizeof(uint16_t);
+  if (f && f.size() == expect) {
+    f.read((uint8_t*)dst, expect);
+    f.close();
+    loadedSlotRef = idx;
+    return true;
+  }
   if (f) f.close();
   return false;
 }
@@ -731,10 +1093,18 @@ uint8_t* loadFileBytes(const char* path, size_t* outLen) {
 }
 
 void seedPhotoDefaults() {
-  photoIdx.magic = 0xB4;
-  memset(photoIdx.items, 0, sizeof(photoIdx.items));
-  for (int i = 0; i < MAX_PHOTOS; i++) photoIdx.items[i].partner = 255;
-  savePhotoIdxFS();
+  photoIdx.magic = 0xB4; memset(photoIdx.items, 0, sizeof(photoIdx.items));
+  lPhotoIdx.magic = 0xB5; memset(lPhotoIdx.items, 0, sizeof(lPhotoIdx.items));
+  for (int i = 0; i < MAX_PHOTOS; i++) { photoIdx.items[i].partner = 255; lPhotoIdx.items[i].partner = 255; }
+  savePhotoIdxFS('u'); savePhotoIdxFS('l');
+}
+
+void seedPetDefaults() {
+  petIdx.magic = 0xP1 & 0xFF;
+  petIdx.magic = 0xD7;
+  memset(petIdx.items, 0, sizeof(petIdx.items));
+  for (int i = 0; i < MAX_CUSTOM_PETS; i++) petIdx.items[i].partner = 255;
+  savePetIdxFS();
 }
 
 void seedCodeDefaults() {
@@ -774,28 +1144,32 @@ void seedDefaults() {
   strcpy(animIdx.items[1].name, "SMILEY"); animIdx.items[1].target = 1; animIdx.items[1].len = 2; animIdx.items[1].fps = 2; animIdx.items[1].partner = 255;
   saveAppsFS(); saveLayoutFS(); saveAnimIdxFS();
 
-  memset(animBuf, 0, sizeof(animBuf));
-  const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
-  for (int f = 0; f < 4; f++) for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
-    uint8_t px = cup[r][c] - '0';
-    int sh = (r < 2 && (f % 2 == 1)) ? 1 : 0;
-    if (px) animBuf[f][(12 + r) * 18 + (5 + c + sh)] = PIX_PALETTE[px];
-  }
-  saveAnimSlotFS(0);
-
-  memset(animBuf, 0, sizeof(animBuf));
-  for (int f = 0; f < 2; f++) {
-    for (int y = 4; y < 20; y++) for (int x = 4; x < 20; x++) {
-      int d = (x - 12) * (x - 12) + (y - 12) * (y - 12);
-      if (d >= 48 && d <= 64) animBuf[f][y * 24 + x] = 0xFD20;
+  if (animBufU) {
+    memset(animBufU, 0, MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+    const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
+    for (int f = 0; f < 4; f++) for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
+      uint8_t px = cup[r][c] - '0';
+      int sh = (r < 2 && (f % 2 == 1)) ? 1 : 0;
+      if (px) animBufU[f * 576 + (12 + r) * 18 + (5 + c + sh)] = PIX_PALETTE[px];
     }
-    if (f == 0) { animBuf[f][9*24+9] = 0x07FF; animBuf[f][10*24+9] = 0x07FF; animBuf[f][9*24+14] = 0x07FF; animBuf[f][10*24+14] = 0x07FF; }
-    else        { animBuf[f][10*24+8] = 0x07FF; animBuf[f][10*24+9] = 0x07FF; animBuf[f][10*24+14] = 0x07FF; animBuf[f][10*24+15] = 0x07FF; }
-    for (int x = 9; x <= 14; x++) animBuf[f][((x == 9 || x == 14) ? 14 : 15) * 24 + x] = 0xFFFF;
+    saveAnimSlotFS(0, animBufU);
+
+    memset(animBufU, 0, MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+    for (int f = 0; f < 2; f++) {
+      for (int y = 4; y < 20; y++) for (int x = 4; x < 20; x++) {
+        int d = (x - 12) * (x - 12) + (y - 12) * (y - 12);
+        if (d >= 48 && d <= 64) animBufU[f * 576 + y * 24 + x] = 0xFD20;
+      }
+      if (f == 0) { animBufU[f*576+9*24+9] = 0x07FF; animBufU[f*576+10*24+9] = 0x07FF; animBufU[f*576+9*24+14] = 0x07FF; animBufU[f*576+10*24+14] = 0x07FF; }
+      else        { animBufU[f*576+10*24+8] = 0x07FF; animBufU[f*576+10*24+9] = 0x07FF; animBufU[f*576+10*24+14] = 0x07FF; animBufU[f*576+10*24+15] = 0x07FF; }
+      for (int x = 9; x <= 14; x++) animBufU[f * 576 + ((x == 9 || x == 14) ? 14 : 15) * 24 + x] = 0xFFFF;
+    }
+    saveAnimSlotFS(1, animBufU);
+    loadedAnimSlotU = -1;
+    loadAnimSlotInto(0, animBufU, loadedAnimSlotU);
   }
-  saveAnimSlotFS(1);
-  loadAnimSlotFS(0);
   seedPhotoDefaults();
+  seedPetDefaults();
   seedCodeDefaults();
   seedDefaultSfx();
   seedDefaultVibe();
@@ -803,20 +1177,22 @@ void seedDefaults() {
 }
 
 void loadFromFS() {
-  bool okA = false, okL = false, okI = false, okCU = false, okCL = false, okS = false, okV = false, okC = false, okP = false;
-  if (LittleFS.exists("/apps.dat"))       { File f = LittleFS.open("/apps.dat", "r");       if (f && f.size() == sizeof(store))    { f.read((uint8_t*)&store, sizeof(store)); okA = (store.magic == 0xA6); } if (f) f.close(); }
-  if (LittleFS.exists("/layout.dat"))     { File f = LittleFS.open("/layout.dat", "r");     if (f && f.size() == sizeof(layout))   { f.read((uint8_t*)&layout, sizeof(layout)); okL = (layout.magic == 0xBA); } if (f) f.close(); }
-  if (LittleFS.exists("/anim_idx3.dat"))  { File f = LittleFS.open("/anim_idx3.dat", "r");  if (f && f.size() == sizeof(animIdx))  { f.read((uint8_t*)&animIdx, sizeof(animIdx)); okI = (animIdx.magic == 0xD3); } if (f) f.close(); }
-  if (LittleFS.exists("/ucode_idx2.dat")) { File f = LittleFS.open("/ucode_idx2.dat", "r"); if (f && f.size() == sizeof(uCodeMeta)){ f.read((uint8_t*)&uCodeMeta, sizeof(uCodeMeta)); okCU = (uCodeMeta.magic == 0xE3); } if (f) f.close(); }
-  if (LittleFS.exists("/lcode_idx2.dat")) { File f = LittleFS.open("/lcode_idx2.dat", "r"); if (f && f.size() == sizeof(lCodeMeta)){ f.read((uint8_t*)&lCodeMeta, sizeof(lCodeMeta)); okCL = (lCodeMeta.magic == 0xE3); } if (f) f.close(); }
-  if (LittleFS.exists("/sfx2.dat"))       { File f = LittleFS.open("/sfx2.dat", "r");       if (f && f.size() == sizeof(sfxStore)) { f.read((uint8_t*)&sfxStore, sizeof(sfxStore)); okS = (sfxStore.magic == 0xF2); } if (f) f.close(); }
-  if (LittleFS.exists("/vibe.dat"))       { File f = LittleFS.open("/vibe.dat", "r");       if (f && f.size() == sizeof(vibeStore)){ f.read((uint8_t*)&vibeStore, sizeof(vibeStore)); okV = (vibeStore.magic == 0x71); } if (f) f.close(); }
-  if (LittleFS.exists("/cal2.dat"))       { File f = LittleFS.open("/cal2.dat", "r");       if (f && f.size() == sizeof(calStore)) { f.read((uint8_t*)&calStore, sizeof(calStore)); okC = (calStore.magic == 0xC2); } if (f) f.close(); }
-  if (LittleFS.exists("/photo_idx.dat"))  { File f = LittleFS.open("/photo_idx.dat", "r");  if (f && f.size() == sizeof(photoIdx)) { f.read((uint8_t*)&photoIdx, sizeof(photoIdx)); okP = (photoIdx.magic == 0xB4); } if (f) f.close(); }
+  bool okA=false, okL=false, okI=false, okCU=false, okCL=false, okS=false, okV=false, okC=false, okP=false, okLP=false, okPT=false;
+  if (LittleFS.exists("/apps.dat"))       { File f = LittleFS.open("/apps.dat", "r");       if (f && f.size() == sizeof(store))     { f.read((uint8_t*)&store, sizeof(store)); okA = (store.magic == 0xA6); } if (f) f.close(); }
+  if (LittleFS.exists("/layout.dat"))     { File f = LittleFS.open("/layout.dat", "r");     if (f && f.size() == sizeof(layout))    { f.read((uint8_t*)&layout, sizeof(layout)); okL = (layout.magic == 0xBA); } if (f) f.close(); }
+  if (LittleFS.exists("/anim_idx3.dat"))  { File f = LittleFS.open("/anim_idx3.dat", "r");  if (f && f.size() == sizeof(animIdx))   { f.read((uint8_t*)&animIdx, sizeof(animIdx)); okI = (animIdx.magic == 0xD3); } if (f) f.close(); }
+  if (LittleFS.exists("/ucode_idx2.dat")) { File f = LittleFS.open("/ucode_idx2.dat", "r"); if (f && f.size() == sizeof(uCodeMeta)) { f.read((uint8_t*)&uCodeMeta, sizeof(uCodeMeta)); okCU = (uCodeMeta.magic == 0xE3); } if (f) f.close(); }
+  if (LittleFS.exists("/lcode_idx2.dat")) { File f = LittleFS.open("/lcode_idx2.dat", "r"); if (f && f.size() == sizeof(lCodeMeta)) { f.read((uint8_t*)&lCodeMeta, sizeof(lCodeMeta)); okCL = (lCodeMeta.magic == 0xE3); } if (f) f.close(); }
+  if (LittleFS.exists("/sfx2.dat"))       { File f = LittleFS.open("/sfx2.dat", "r");       if (f && f.size() == sizeof(sfxStore))  { f.read((uint8_t*)&sfxStore, sizeof(sfxStore)); okS = (sfxStore.magic == 0xF2); } if (f) f.close(); }
+  if (LittleFS.exists("/vibe2.dat"))      { File f = LittleFS.open("/vibe2.dat", "r");      if (f && f.size() == sizeof(vibeStore)) { f.read((uint8_t*)&vibeStore, sizeof(vibeStore)); okV = (vibeStore.magic == 0x72); } if (f) f.close(); }
+  if (LittleFS.exists("/cal4.dat"))       { File f = LittleFS.open("/cal4.dat", "r");       if (f && f.size() == sizeof(calStore))  { f.read((uint8_t*)&calStore, sizeof(calStore)); okC = (calStore.magic == 0xC4); } if (f) f.close(); }
+  if (LittleFS.exists("/photo_idx.dat"))  { File f = LittleFS.open("/photo_idx.dat", "r");  if (f && f.size() == sizeof(photoIdx))  { f.read((uint8_t*)&photoIdx, sizeof(photoIdx)); okP = (photoIdx.magic == 0xB4); } if (f) f.close(); }
+  if (LittleFS.exists("/lphoto_idx.dat")) { File f = LittleFS.open("/lphoto_idx.dat", "r"); if (f && f.size() == sizeof(lPhotoIdx)) { f.read((uint8_t*)&lPhotoIdx, sizeof(lPhotoIdx)); okLP = (lPhotoIdx.magic == 0xB5); } if (f) f.close(); }
+  if (LittleFS.exists("/pet_idx.dat"))    { File f = LittleFS.open("/pet_idx.dat", "r");    if (f && f.size() == sizeof(petIdx))    { f.read((uint8_t*)&petIdx, sizeof(petIdx)); okPT = (petIdx.magic == 0xD7); } if (f) f.close(); }
 
   if (!okA || !okL || !okI) seedDefaults();
   else {
-    loadAnimSlotFS(0);
+    loadAnimSlotInto(0, animBufU, loadedAnimSlotU);
     if (!okCU || !okCL) seedCodeDefaults();
     else {
       for (int i = 0; i < uCodeMeta.count && i < MAX_CODE_PILLS; i++) {
@@ -830,14 +1206,14 @@ void loadFromFS() {
     }
     if (!okS) seedDefaultSfx();
     if (!okV) seedDefaultVibe();
-    else { vibeEnabled = vibeStore.enabled != 0; masterVibe = constrain((int)vibeStore.strength, 0, 100); }
+    else { vibeEnabled = vibeStore.enabled != 0; masterVibe = constrain((int)vibeStore.strength, 0, 100); vibeAutoSync = vibeStore.autoSync != 0; }
     if (!okC) seedDefaultCal();
-    if (!okP) seedPhotoDefaults();
+    if (!okP) { photoIdx.magic = 0xB4; memset(photoIdx.items, 0, sizeof(photoIdx.items)); for(int i=0;i<MAX_PHOTOS;i++)photoIdx.items[i].partner=255; savePhotoIdxFS('u'); }
+    if (!okLP){ lPhotoIdx.magic = 0xB5; memset(lPhotoIdx.items, 0, sizeof(lPhotoIdx.items)); for(int i=0;i<MAX_PHOTOS;i++)lPhotoIdx.items[i].partner=255; savePhotoIdxFS('l'); }
+    if (!okPT) seedPetDefaults();
   }
-  rebuildCalLut(0);
-  rebuildCalLut(1);
-  loadVolFS();
-  loadNameFS();
+  rebuildCalLut(0); rebuildCalLut(1);
+  loadVolFS(); loadNameFS();
   for (int i = 0; i < MAX_CUSTOM_APPS; i++) resetCustomRuntime(i);
 }
 
@@ -865,12 +1241,15 @@ void setOrientation(int ori) {
   tft.setRotation((r1 + TFT1_ROT_OFFSET) % 4);
   int r2 = (currentOri == 0 ? 0 : (currentOri == 1 ? 1 : 3));
   tft2.setRotation((r2 + TFT2_ROT_OFFSET) % 4);
-  spr2.setColorDepth(16);
-  spr2.setBuffer(lowerBuf, tft2.width(), tft2.height(), 16);
-  spr2.fillScreen(0xF800);
-  spr2BigEndian = (lowerBuf[0] == 0x00F8);
-  if (layout.upper[currentOri] >= 18 && layout.upper[currentOri] < 24) loadAnimSlotFS(layout.upper[currentOri] - 18);
-  else if (layout.lower[currentOri] >= 8 && layout.lower[currentOri] < 14) loadAnimSlotFS(layout.lower[currentOri] - 8);
+  if (lowerBuf) {
+    spr2.setColorDepth(16);
+    spr2.setBuffer(lowerBuf, tft2.width(), tft2.height() / 2, 16);
+    spr2.fillScreen(0xF800);
+    spr2BigEndian = (lowerBuf[0] == 0x00F8);
+  }
+  if (layout.upper[currentOri] >= 18 && layout.upper[currentOri] < 24) loadAnimSlotInto(layout.upper[currentOri] - 18, animBufU, loadedAnimSlotU);
+  if (layout.lower[currentOri] >= 8 && layout.lower[currentOri] < 14) loadAnimSlotInto(layout.lower[currentOri] - 8, animBufL, loadedAnimSlotL);
+  if (layout.upper[currentOri] >= 27 && layout.upper[currentOri] <= 32) ensurePetLoaded(layout.upper[currentOri]);
   needsFullRedraw = true;
   lowerNeedsFullRedraw = true;
 }
@@ -903,27 +1282,13 @@ void handleCodePillInput(int idx, int kind, int dir) {
     String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
     if (kind == 0 && line.startsWith("@wheel ")) {
       String r = line.substring(7);
-      if (r.startsWith("VAL ")) {
-        int sp = r.indexOf(' ', 4);
-        uCodeVal[idx] = constrain(uCodeVal[idx] + dir, r.substring(4, sp).toInt(), r.substring(sp + 1).toInt());
-        handled = true; needsPartialRedraw = true;
-      } else if (r.startsWith("MIN ") && !uCodeRun[idx]) {
-        int sp = r.indexOf(' ', 4);
-        uCodeVal[idx] = constrain((uCodeVal[idx] / 60) + dir, r.substring(4, sp).toInt(), r.substring(sp + 1).toInt()) * 60;
-        handled = true; needsPartialRedraw = true;
-      }
+      if (r.startsWith("VAL ")) { int sp = r.indexOf(' ', 4); uCodeVal[idx] = constrain(uCodeVal[idx] + dir, r.substring(4, sp).toInt(), r.substring(sp + 1).toInt()); handled = true; needsPartialRedraw = true; }
+      else if (r.startsWith("MIN ") && !uCodeRun[idx]) { int sp = r.indexOf(' ', 4); uCodeVal[idx] = constrain((uCodeVal[idx] / 60) + dir, r.substring(4, sp).toInt(), r.substring(sp + 1).toInt()) * 60; handled = true; needsPartialRedraw = true; }
     } else if (kind == 1 && line.startsWith("@click ")) {
       String r = line.substring(7);
       if (r == "TOGGLE") { uCodeRun[idx] = !uCodeRun[idx]; handled = true; needsPartialRedraw = true; }
-      else if (r.startsWith("INC ")) {
-        int sp = r.indexOf(' ', 4), mn = r.substring(4, sp).toInt(), mx = r.substring(sp + 1).toInt();
-        uCodeVal[idx] = (uCodeVal[idx] < mx) ? uCodeVal[idx] + 1 : mn;
-        handled = true; needsPartialRedraw = true;
-      } else if (r.startsWith("RANDOM ")) {
-        int sp = r.indexOf(' ', 7);
-        uCodeVal[idx] = random(r.substring(7, sp).toInt(), r.substring(sp + 1).toInt() + 1);
-        handled = true; needsPartialRedraw = true;
-      }
+      else if (r.startsWith("INC ")) { int sp = r.indexOf(' ', 4), mn = r.substring(4, sp).toInt(), mx = r.substring(sp + 1).toInt(); uCodeVal[idx] = (uCodeVal[idx] < mx) ? uCodeVal[idx] + 1 : mn; handled = true; needsPartialRedraw = true; }
+      else if (r.startsWith("RANDOM ")) { int sp = r.indexOf(' ', 7); uCodeVal[idx] = random(r.substring(7, sp).toInt(), r.substring(sp + 1).toInt() + 1); handled = true; needsPartialRedraw = true; }
     }
   }
   if (kind == 0 && !handled) { themeIdx = (themeIdx + dir + 5) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
@@ -939,15 +1304,8 @@ void tickCodePills() {
       String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
       if (line.startsWith("@tick TIMER")) {
         int snd = line.length() > 12 ? line.substring(12).toInt() : 3;
-        if (uCodeVal[idx] > 0) {
-          uCodeVal[idx]--;
-          if (activeUpperPill() == 14 + idx) needsPartialRedraw = true;
-          if (uCodeVal[idx] == 0) { uCodeRun[idx] = false; if (snd > 0) playSound(snd); }
-        }
-      } else if (line.startsWith("@tick COUNTUP")) {
-        uCodeVal[idx]++;
-        if (activeUpperPill() == 14 + idx) needsPartialRedraw = true;
-      }
+        if (uCodeVal[idx] > 0) { uCodeVal[idx]--; if (activeUpperPill() == 14 + idx) needsPartialRedraw = true; if (uCodeVal[idx] == 0) { uCodeRun[idx] = false; if (snd > 0) playSound(snd); } }
+      } else if (line.startsWith("@tick COUNTUP")) { uCodeVal[idx]++; if (activeUpperPill() == 14 + idx) needsPartialRedraw = true; }
     }
   }
 }
@@ -964,7 +1322,6 @@ void drawCodePill(UpperCanvas& uc, int idx) {
   if (idx < 0 || idx >= uCodeMeta.count) return;
   String s = String(uScripts[idx]);
   uint16_t ringCol = ACCENT_COLORS[themeIdx]; float ringProg = clockSec / 60.0f; bool hasRing = false;
-
   int pos = 0;
   while (pos < (int)s.length()) {
     int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
@@ -973,18 +1330,13 @@ void drawCodePill(UpperCanvas& uc, int idx) {
       hasRing = true;
       int sp1 = line.indexOf(' ', 6), sp2 = line.indexOf(' ', sp1 + 1);
       if (sp1 > 6 && sp2 > sp1) {
-        String src = line.substring(6, sp1);
-        float mx = max(1.0f, line.substring(sp1 + 1, sp2).toFloat());
+        String src = line.substring(6, sp1); float mx = max(1.0f, line.substring(sp1 + 1, sp2).toFloat());
         ringCol = parseHex565(line.substring(sp2 + 1));
         ringProg = (src == "SS") ? clockSec / mx : (src == "VAL" ? uCodeVal[idx] / mx : uCodeVal[idx] / (mx * 60.0f));
       }
     }
   }
-  if (hasRing) {
-    uc.fillArc(120, 120, 117, 119, 0, 360, 0x3186);
-    uc.fillArc(120, 120, 114, 116, 0, 360, ringCol);
-    drawProgressDots(uc, constrain(ringProg, 0.0f, 1.0f), ringCol);
-  }
+  if (hasRing) { uc.fillArc(120, 120, 117, 119, 0, 360, 0x3186); uc.fillArc(120, 120, 114, 116, 0, 360, ringCol); drawProgressDots(uc, constrain(ringProg, 0.0f, 1.0f), ringCol); }
 
   pos = 0;
   while (pos < (int)s.length()) {
@@ -994,101 +1346,48 @@ void drawCodePill(UpperCanvas& uc, int idx) {
     if (line.startsWith("TEXT ")) {
       int q1 = line.indexOf('"'), q2 = line.lastIndexOf('"');
       if (q1 > 5 && q2 > q1) {
-        String hdr = line.substring(5, q1); hdr.trim();
-        String msg = line.substring(q1 + 1, q2);
+        String hdr = line.substring(5, q1); hdr.trim(); String msg = line.substring(q1 + 1, q2);
         int s1 = hdr.indexOf(' '), s2 = hdr.indexOf(' ', s1 + 1), s3 = hdr.indexOf(' ', s2 + 1);
         if (s1 > 0 && s2 > s1 && s3 > s2) {
-          int x = hdr.substring(0, s1).toInt(), y = hdr.substring(s1 + 1, s2).toInt();
-          int sz = constrain(hdr.substring(s2 + 1, s3).toInt(), 1, 6);
+          int x = hdr.substring(0, s1).toInt(), y = hdr.substring(s1 + 1, s2).toInt(), sz = constrain(hdr.substring(s2 + 1, s3).toInt(), 1, 6);
           uint16_t col = parseHex565(hdr.substring(s3 + 1));
-          char b2[6], bmm[8];
-          sprintf(b2, "%02d", clockHour); msg.replace("{HH}", b2);
-          sprintf(b2, "%02d", clockMin);  msg.replace("{MM}", b2);
-          sprintf(b2, "%02d", clockSec);  msg.replace("{SS}", b2);
-          sprintf(b2, "%02d", clockDate); msg.replace("{DATE}", b2);
-          const char* days[] = {"SUN","MON","TUE","WED","THU","FRI","SAT"};
-          msg.replace("{DOW}", days[clockDow % 7]);
-          msg.replace("{VAL}", String(uCodeVal[idx]));
-          sprintf(bmm, "%02d:%02d", uCodeVal[idx] / 60, uCodeVal[idx] % 60);
-          msg.replace("{MMSS}", bmm);
-          msg.replace("{STATE}", uCodeRun[idx] ? "RUNNING" : "PAUSED");
-          msg.replace("{BRIGHT}", String(map(currentBrightness, 0, 255, 0, 100)));
-          uc.setTextSize(sz); uc.setTextColor(col);
-          uc.setCursor(x - (msg.length() * 3 * sz), y); uc.print(msg);
+          char b2[6], bmm[8]; sprintf(b2, "%02d", clockHour); msg.replace("{HH}", b2); sprintf(b2, "%02d", clockMin); msg.replace("{MM}", b2); sprintf(b2, "%02d", clockSec); msg.replace("{SS}", b2);
+          sprintf(b2, "%02d", clockDate); msg.replace("{DATE}", b2); const char* days[] = {"SUN","MON","TUE","WED","THU","FRI","SAT"}; msg.replace("{DOW}", days[clockDow % 7]);
+          msg.replace("{VAL}", String(uCodeVal[idx])); sprintf(bmm, "%02d:%02d", uCodeVal[idx] / 60, uCodeVal[idx] % 60); msg.replace("{MMSS}", bmm);
+          msg.replace("{STATE}", uCodeRun[idx] ? "RUNNING" : "PAUSED"); msg.replace("{BRIGHT}", String(map(currentBrightness, 0, 255, 0, 100)));
+          uc.setTextSize(sz); uc.setTextColor(col); uc.setCursor(x - (msg.length() * 3 * sz), y); uc.print(msg);
         }
       }
     } else if (line.startsWith("HAND ")) {
       int s1 = line.indexOf(' ', 5), s2 = line.indexOf(' ', s1 + 1);
       if (s1 > 5 && s2 > s1) {
-        String tp = line.substring(5, s1); int len = line.substring(s1 + 1, s2).toInt();
-        uint16_t col = parseHex565(line.substring(s2 + 1));
+        String tp = line.substring(5, s1); int len = line.substring(s1 + 1, s2).toInt(); uint16_t col = parseHex565(line.substring(s2 + 1));
         float deg = (tp == "HH") ? ((clockHour % 12) + clockMin / 60.0f) * 30.0f : (tp == "MM" ? (clockMin + clockSec / 60.0f) * 6.0f : (tp == "SS" ? clockSec * 6.0f : (uCodeVal[idx] % 60) * 6.0f));
-        float rad = (deg - 90.0f) * PI / 180.0f;
-        uc.drawWideLine(120, 120, 120 + cos(rad) * len, 120 + sin(rad) * len, 2.0f, col);
-        uc.fillSmoothCircle(120, 120, 4, col);
+        float rad = (deg - 90.0f) * PI / 180.0f; uc.drawWideLine(120, 120, 120 + cos(rad) * len, 120 + sin(rad) * len, 2.0f, col); uc.fillSmoothCircle(120, 120, 4, col);
       }
     } else if (line.startsWith("THICKHAND ")) {
       int s1 = line.indexOf(' ', 10), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
       if (s1 > 10 && s2 > s1 && s3 > s2) {
         String tp = line.substring(10, s1); int len = line.substring(s1 + 1, s2).toInt(), w = line.substring(s2 + 1, s3).toInt();
-        uint16_t col = parseHex565(line.substring(s3 + 1));
-        float deg = (tp == "HH") ? ((clockHour % 12) + clockMin / 60.0f) * 30.0f : ((clockMin + clockSec / 60.0f) * 6.0f);
-        drawThickHand(uc, 120, 120, deg, len, (float)w, col);
+        drawThickHand(uc, 120, 120, (tp == "HH") ? ((clockHour % 12) + clockMin / 60.0f) * 30.0f : ((clockMin + clockSec / 60.0f) * 6.0f), len, (float)w, parseHex565(line.substring(s3 + 1)));
       }
     } else {
-      int nums[6], nCnt = 0; String colStr = "#ffffff";
-      int sp = line.indexOf(' '); String cmd = line.substring(0, sp), args = line.substring(sp + 1);
-      int cur = 0;
-      while (cur < (int)args.length() && nCnt < 6) {
-        int nx = args.indexOf(' ', cur); if (nx < 0) nx = args.length();
-        String tok = args.substring(cur, nx); tok.trim();
-        if (tok.startsWith("#")) { colStr = tok; break; }
-        else if (tok.length() > 0) nums[nCnt++] = tok.toInt();
-        cur = nx + 1;
-      }
+      int nums[6], nCnt = 0; String colStr = "#ffffff"; int sp = line.indexOf(' '); String cmd = line.substring(0, sp), args = line.substring(sp + 1); int cur = 0;
+      while (cur < (int)args.length() && nCnt < 6) { int nx = args.indexOf(' ', cur); if (nx < 0) nx = args.length(); String tok = args.substring(cur, nx); tok.trim(); if (tok.startsWith("#")) { colStr = tok; break; } else if (tok.length() > 0) nums[nCnt++] = tok.toInt(); cur = nx + 1; }
       uint16_t col = parseHex565(colStr);
       if (cmd == "CIRCLE" && nCnt >= 3) uc.drawCircle(nums[0], nums[1], nums[2], col);
       else if (cmd == "FILLCIRCLE" && nCnt >= 3) uc.fillSmoothCircle(nums[0], nums[1], nums[2], col);
       else if (cmd == "RECT" && nCnt >= 4) uc.drawRect(nums[0], nums[1], nums[2], nums[3], col);
       else if (cmd == "FILLRECT" && nCnt >= 4) uc.fillRect(nums[0], nums[1], nums[2], nums[3], col);
       else if (cmd == "LINE" && nCnt >= 4) uc.drawLine(nums[0], nums[1], nums[2], nums[3], col);
-      else if (cmd == "TICKS" && nCnt >= 5) {
-        for (int i = 0; i < nums[4]; i++) {
-          float a = (i * (360.0f / nums[4]) - 90.0f) * PI / 180.0f;
-          int r1 = (i % 5 == 0) ? nums[2] - 2 : nums[2];
-          uc.drawLine(nums[0] + cos(a) * r1, nums[1] + sin(a) * r1, nums[0] + cos(a) * nums[3], nums[1] + sin(a) * nums[3], (i % 5 == 0) ? ST77XX_WHITE : col);
-        }
-      } else if (cmd == "CAPSULES" && nCnt >= 3) {
-        for (int h = 1; h < 12; h++) { float a = (h * 30.0f - 90.0f) * PI / 180.0f; uc.fillSmoothCircle(nums[0] + cos(a) * nums[2], nums[1] + sin(a) * nums[2], 4, col); }
-      } else if (cmd == "CROWN" && nCnt >= 2) {
-        int cx = nums[0], cy = nums[1];
-        uc.fillTriangle(cx-8, cy+6, cx-10, cy-4, cx-3, cy+4, col);
-        uc.fillTriangle(cx-4, cy+6, cx, cy-7, cx+4, cy+6, col);
-        uc.fillTriangle(cx+3, cy+4, cx+10, cy-4, cx+8, cy+6, col);
-        uc.fillRect(cx-7, cy+5, 14, 3, col);
-      } else if (cmd == "SUBDIAL" && nCnt >= 3) {
-        int cx = nums[0], cy = nums[1], r = nums[2];
-        uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 7, 0x7BEF);
-        for (int k = 0; k < 8; k++) { float a = (k * 45.0f - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 7), cy + sin(a) * (r - 7), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
-      } else if (cmd == "DAYDIAL" && nCnt >= 3) {
-        int cx = nums[0], cy = nums[1], r = nums[2];
-        uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 9, 0x7BEF);
-        for (int d = 0; d < 7; d++) { float a = (d * (360.0f / 7.0f) - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 9), cy + sin(a) * (r - 9), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); }
-        float da = (clockDow * (360.0f / 7.0f) - 90.0f) * PI / 180.0f;
-        uc.drawWideLine(cx, cy, cx + cos(da) * (r - 11), cy + sin(da) * (r - 11), 2.0f, 0xF800);
-        uc.fillSmoothCircle(cx, cy, 3, col);
-      } else if (cmd == "DATEBOX" && nCnt >= 4) {
-        uc.fillRoundRect(nums[0], nums[1], nums[2], nums[3], 3, ST77XX_BLACK);
-        uc.drawRoundRect(nums[0], nums[1], nums[2], nums[3], 3, col);
-        char db[4]; sprintf(db, "%02d", clockDate);
-        uc.setTextSize(1); uc.setTextColor(col); uc.setCursor(nums[0] + 7, nums[1] + 5); uc.print(db);
-      } else if (cmd == "BOLT" && nCnt >= 2) {
-        int bx = nums[0], by = nums[1];
-        uc.drawLine(bx+1, by-4, bx-2, by, col); uc.drawLine(bx-2, by, bx+2, by, col); uc.drawLine(bx+2, by, bx-1, by+4, col);
-      } else if (cmd == "HEART" && nCnt >= 2) {
-        int hx = nums[0], hy = nums[1];
-        uc.fillCircle(hx-2, hy-1, 2, col); uc.fillCircle(hx+2, hy-1, 2, col); uc.fillTriangle(hx-4, hy, hx+4, hy, hx, hy+4, col);
-      }
+      else if (cmd == "TICKS" && nCnt >= 5) { for (int i = 0; i < nums[4]; i++) { float a = (i * (360.0f / nums[4]) - 90.0f) * PI / 180.0f; int r1 = (i % 5 == 0) ? nums[2] - 2 : nums[2]; uc.drawLine(nums[0] + cos(a) * r1, nums[1] + sin(a) * r1, nums[0] + cos(a) * nums[3], nums[1] + sin(a) * nums[3], (i % 5 == 0) ? ST77XX_WHITE : col); } }
+      else if (cmd == "CAPSULES" && nCnt >= 3) { for (int h = 1; h < 12; h++) { float a = (h * 30.0f - 90.0f) * PI / 180.0f; uc.fillSmoothCircle(nums[0] + cos(a) * nums[2], nums[1] + sin(a) * nums[2], 4, col); } }
+      else if (cmd == "CROWN" && nCnt >= 2) { int cx = nums[0], cy = nums[1]; uc.fillTriangle(cx-8, cy+6, cx-10, cy-4, cx-3, cy+4, col); uc.fillTriangle(cx-4, cy+6, cx, cy-7, cx+4, cy+6, col); uc.fillTriangle(cx+3, cy+4, cx+10, cy-4, cx+8, cy+6, col); uc.fillRect(cx-7, cy+5, 14, 3, col); }
+      else if (cmd == "SUBDIAL" && nCnt >= 3) { int cx = nums[0], cy = nums[1], r = nums[2]; uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 7, 0x7BEF); for (int k = 0; k < 8; k++) { float a = (k * 45.0f - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 7), cy + sin(a) * (r - 7), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); } }
+      else if (cmd == "DAYDIAL" && nCnt >= 3) { int cx = nums[0], cy = nums[1], r = nums[2]; uc.drawCircle(cx, cy, r, col); uc.drawCircle(cx, cy, r - 9, 0x7BEF); for (int d = 0; d < 7; d++) { float a = (d * (360.0f / 7.0f) - 90.0f) * PI / 180.0f; uc.drawLine(cx + cos(a) * (r - 9), cy + sin(a) * (r - 9), cx + cos(a) * r, cy + sin(a) * r, 0x7BEF); } float da = (clockDow * (360.0f / 7.0f) - 90.0f) * PI / 180.0f; uc.drawWideLine(cx, cy, cx + cos(da) * (r - 11), cy + sin(da) * (r - 11), 2.0f, 0xF800); uc.fillSmoothCircle(cx, cy, 3, col); }
+      else if (cmd == "DATEBOX" && nCnt >= 4) { uc.fillRoundRect(nums[0], nums[1], nums[2], nums[3], 3, ST77XX_BLACK); uc.drawRoundRect(nums[0], nums[1], nums[2], nums[3], 3, col); char db[4]; sprintf(db, "%02d", clockDate); uc.setTextSize(1); uc.setTextColor(col); uc.setCursor(nums[0] + 7, nums[1] + 5); uc.print(db); }
+      else if (cmd == "BOLT" && nCnt >= 2) { int bx = nums[0], by = nums[1]; uc.drawLine(bx+1, by-4, bx-2, by, col); uc.drawLine(bx-2, by, bx+2, by, col); uc.drawLine(bx+2, by, bx-1, by+4, col); }
+      else if (cmd == "HEART" && nCnt >= 2) { int hx = nums[0], hy = nums[1]; uc.fillCircle(hx-2, hy-1, 2, col); uc.fillCircle(hx+2, hy-1, 2, col); uc.fillTriangle(hx-4, hy, hx+4, hy, hx, hy+4, col); }
     }
   }
 }
@@ -1098,6 +1397,12 @@ void wheelTurn(int dir) {
   if (!screenOn) return;
   playSound(1, true);
   uint8_t p = activeUpperPill();
+  if (p >= 27 && p <= 32) {
+    petYaw += dir * 0.35f;
+    petHappyT = min(1.0f, petHappyT + 0.2f);
+    needsPartialRedraw = true;
+    return;
+  }
   if (p == 3) {
     if (!pomoRunning) {
       if (!pomoIsBreak) { pomoSetMinutes = constrain(pomoSetMinutes + dir, 1, 60); pomoSecondsLeft = pomoSetMinutes * 60; }
@@ -1112,13 +1417,8 @@ void wheelTurn(int dir) {
     eggSecondsLeft = eggSetMinutes * 60; needsPartialRedraw = true;
   } else if (p >= 8 && p < 14 && (p - 8) < store.count) {
     int ci = p - 8;
-    if (store.apps[ci].type == 0 && !custRun[ci]) {
-      custVal[ci] = constrain((custVal[ci] / 60) + dir, 1, 90) * 60; needsPartialRedraw = true;
-    } else if (store.apps[ci].type == 1) {
-      custVal[ci] = constrain(custVal[ci] + dir, 0, store.apps[ci].target);
-      if (custVal[ci] == store.apps[ci].target) playSound(3);
-      needsPartialRedraw = true;
-    }
+    if (store.apps[ci].type == 0 && !custRun[ci]) { custVal[ci] = constrain((custVal[ci] / 60) + dir, 1, 90) * 60; needsPartialRedraw = true; }
+    else if (store.apps[ci].type == 1) { custVal[ci] = constrain(custVal[ci] + dir, 0, store.apps[ci].target); if (custVal[ci] == store.apps[ci].target) playSound(3); needsPartialRedraw = true; }
   } else if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) {
     handleCodePillInput(p - 14, 0, dir);
   } else {
@@ -1127,13 +1427,17 @@ void wheelTurn(int dir) {
 }
 
 void wheelClick() {
-  if (!screenOn) {
-    screenOn = true; setBacklightPWM(currentBrightness);
-    needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); return;
-  }
+  if (!screenOn) { screenOn = true; setBacklightPWM(currentBrightness); needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); return; }
   playSound(2);
   uint8_t p = activeUpperPill();
-  if (p <= 2 || p >= 24) { themeIdx = (themeIdx + 1) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
+  if (p >= 27 && p <= 32) {
+    petSleeping = false;
+    petHappyT = 1.0f;
+    petVy = -4.5f;
+    needsPartialRedraw = true;
+    return;
+  }
+  if (p <= 2 || (p >= 24 && p <= 26)) { themeIdx = (themeIdx + 1) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
   else if (p == 3) { pomoRunning = !pomoRunning; needsPartialRedraw = true; }
   else if (p == 4) { swRunning = !swRunning; needsPartialRedraw = true; }
   else if (p == 5) {
@@ -1156,6 +1460,11 @@ void wheelClick() {
 void wheelHold() {
   playSound(2);
   uint8_t p = activeUpperPill();
+  if (p >= 27 && p <= 32 && !petSleeping && screenOn) {
+    petSleeping = true;
+    needsPartialRedraw = true;
+    return;
+  }
   if (p == 3 && (pomoRunning || pomoIsBreak)) { pomoRunning = false; pomoIsBreak = false; pomoSecondsLeft = pomoSetMinutes * 60; needsFullRedraw = true; }
   else if (p == 4 && (swRunning || swSeconds > 0)) { swRunning = false; swSeconds = 0; needsPartialRedraw = true; }
   else if (p == 5 && (chessRunning || chessWhiteSec != chessSetMinutes*60 || chessBlackSec != chessSetMinutes*60)) {
@@ -1168,7 +1477,7 @@ void wheelHold() {
   } else {
     screenOn = !screenOn;
     setBacklightPWM(screenOn ? currentBrightness : 0);
-    if (screenOn) { needsFullRedraw = true; lowerNeedsFullRedraw = true; }
+    if (screenOn) { petSleeping = false; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
     else { tft.fillScreen(ST77XX_BLACK); tft2.fillScreen(ST77XX_BLACK); }
   }
 }
@@ -1187,103 +1496,63 @@ uint16_t hsvTo565(float h, float s, float v) {
 }
 
 void drawCalPatternUpper(UpperCanvas& uc, int pat, const uint8_t* jpgData, size_t jpgLen) {
-  if (pat == 1) { // SMPTE Color Bars + 16-step grayscale
+  if (pat == 1) {
     static const uint16_t bars[7] = {0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F};
     for (int i = 0; i < 7; i++) uc.fillRect(i * 34, 0, 35, 165, bars[i]);
-    for (int g = 0; g < 16; g++) {
-      uint8_t v = g * 17;
-      uc.fillRect(g * 15, 165, 15, 75, lgfx::color565(v, v, v));
-    }
+    for (int g = 0; g < 16; g++) { uint8_t v = g * 17; uc.fillRect(g * 15, 165, 15, 75, lgfx::color565(v, v, v)); }
     uc.setTextSize(1); uc.setTextColor(0x0000); uc.setCursor(76, 12); uc.print("UPPER CAL: BARS");
   } else if (pat >= 2 && pat <= 6) {
-    static const uint16_t solids[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x2104}; // R, G, B, W, Gray 15%
-    uint16_t bg = solids[pat - 2];
-    uc.fillScreen(bg);
+    static const uint16_t solids[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x2104};
+    uc.fillScreen(solids[pat - 2]);
     uc.setTextSize(1); uc.setTextColor(pat == 5 ? 0x0000 : 0xFFFF);
     const char* lbl[5] = {"RED 100%", "GREEN 100%", "BLUE 100%", "WHITE 100%", "SHADOW 15% GRAY"};
     uc.setCursor(76, 114); uc.print(lbl[pat - 2]);
-  } else if (pat == 7) { // Smooth Color Wheel + Gradient
+  } else if (pat == 7) {
     for (int y = uc.oy; y < uc.oy + 80; y++) {
       for (int x = 0; x < 240; x += 2) {
         uint16_t col;
-        if (y < 185) {
-          float dx = x - 120, dy = y - 92, dist = sqrtf(dx * dx + dy * dy);
-          if (dist < 82) {
-            float ang = fmodf(atan2f(dy, dx) * 180.0f / PI + 360.0f, 360.0f);
-            col = hsvTo565(ang, dist / 82.0f, 1.0f);
-          } else col = 0x0000;
-        } else {
-          uint8_t v = (x * 255) / 239;
-          col = (y < 212) ? lgfx::color565(v, (uint8_t)(v * 0.6f), 0) : lgfx::color565(0, (uint8_t)(v * 0.8f), v);
-        }
+        if (y < 185) { float dx = x - 120, dy = y - 92, dist = sqrtf(dx * dx + dy * dy); col = (dist < 82) ? hsvTo565(fmodf(atan2f(dy, dx) * 180.0f / PI + 360.0f, 360.0f), dist / 82.0f, 1.0f) : 0x0000; }
+        else { uint8_t v = (x * 255) / 239; col = (y < 212) ? lgfx::color565(v, (uint8_t)(v * 0.6f), 0) : lgfx::color565(0, (uint8_t)(v * 0.8f), v); }
         uc.fillRect(x, y, 2, 1, col);
       }
     }
-  } else if (pat == 8) { // Alignment Grid & Safe Rings
+  } else if (pat == 8) {
     for (int x = 0; x < 240; x += 20) uc.drawLine(x, 0, x, 240, 0x3186);
     for (int y = 0; y < 240; y += 20) uc.drawLine(0, y, 240, y, 0x3186);
-    uc.drawLine(120, 0, 120, 240, 0x07FF);
-    uc.drawLine(0, 120, 240, 120, 0x07FF);
-    uc.drawCircle(120, 120, 118, 0xF800);
-    uc.drawCircle(120, 120, 100, 0x07E0);
+    uc.drawLine(120, 0, 120, 240, 0x07FF); uc.drawLine(0, 120, 240, 120, 0x07FF);
+    uc.drawCircle(120, 120, 118, 0xF800); uc.drawCircle(120, 120, 100, 0x07E0);
     uc.setTextSize(1); uc.setTextColor(0xFFFF); uc.setCursor(76, 48); uc.print("240x240 SAFE RING");
-  } else { // Pattern 9: Uploaded Test Image OR Rich Procedural Test Card
-    if (jpgData && jpgLen > 0) {
-      uc.drawJpgMem(jpgData, jpgLen, 0, 0);
-    } else {
-      // Procedural sunset + skin/color/shadow test scene
-      for (int y = uc.oy; y < uc.oy + 80; y++) {
-        uint16_t bg = (y < 140) ? lgfx::color565(25 + y, 40 + y / 2, 130 - y / 2) : lgfx::color565(20, 22, 28);
-        uc.fillRect(0, y, 240, 1, bg);
-      }
-      uc.fillSmoothCircle(120, 96, 44, lgfx::color565(245, 194, 158)); // warm skin-tone sphere
-      uc.fillSmoothCircle(104, 80, 12, lgfx::color565(255, 232, 214)); // highlight
-      uc.fillRect(36, 158, 38, 28, 0xFD20);
-      uc.fillRect(80, 158, 38, 28, 0x07FF);
-      uc.fillRect(124, 158, 38, 28, 0xF81F);
-      uc.fillRect(168, 158, 38, 28, 0x07E0);
-      uc.drawCircle(120, 120, 114, 0x3186);
-      uc.setTextSize(1); uc.setTextColor(0xFFFF); uc.setCursor(74, 200); uc.print("TEST IMAGE CARD");
+  } else {
+    if (jpgData && jpgLen > 0) uc.drawJpgMem(jpgData, jpgLen, 0, 0);
+    else {
+      for (int y = uc.oy; y < uc.oy + 80; y++) { uint16_t bg = (y < 140) ? lgfx::color565(25 + y, 40 + y / 2, 130 - y / 2) : lgfx::color565(20, 22, 28); uc.fillRect(0, y, 240, 1, bg); }
+      uc.fillSmoothCircle(120, 96, 44, lgfx::color565(245, 194, 158)); uc.fillSmoothCircle(104, 80, 12, lgfx::color565(255, 232, 214));
+      uc.fillRect(36, 158, 38, 28, 0xFD20); uc.fillRect(80, 158, 38, 28, 0x07FF); uc.fillRect(124, 158, 38, 28, 0xF81F); uc.fillRect(168, 158, 38, 28, 0x07E0);
+      uc.drawCircle(120, 120, 114, 0x3186); uc.setTextSize(1); uc.setTextColor(0xFFFF); uc.setCursor(74, 200); uc.print("TEST IMAGE CARD");
     }
   }
 }
 
-void drawCalPatternLower(int pat) {
-  int W = spr2.width(), H = spr2.height();
+void drawCalPatternLowerBand(int pat, int oy, int W, int H, int bandH, int pxOff, int pyOff) {
   if (pat == 1) {
     static const uint16_t bars[7] = {0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F};
     int bw = max(1, W / 7);
-    for (int i = 0; i < 7; i++) spr2.fillRect(i * bw, 0, bw + 1, (H * 2) / 3, bars[i]);
-    for (int g = 0; g < 8; g++) {
-      uint8_t v = g * 36;
-      spr2.fillRect((g * W) / 8, (H * 2) / 3, W / 8 + 1, H / 3 + 1, lgfx::color565(v, v, v));
-    }
+    for (int i = 0; i < 7; i++) spr2.fillRect(i * bw + pxOff, -oy + pyOff, bw + 1, (H * 2) / 3, bars[i]);
+    for (int g = 0; g < 8; g++) { uint8_t v = g * 36; spr2.fillRect((g * W) / 8 + pxOff, (H * 2) / 3 - oy + pyOff, W / 8 + 1, H / 3 + 1, lgfx::color565(v, v, v)); }
   } else if (pat >= 2 && pat <= 6) {
     static const uint16_t solids[5] = {0xF800, 0x07E0, 0x001F, 0xFFFF, 0x2104};
     spr2.fillScreen(solids[pat - 2]);
   } else if (pat == 7) {
-    for (int y = 0; y < H; y += 2) {
-      for (int x = 0; x < W; x += 2) {
-        float h = ((float)x / W) * 360.0f;
-        float v = 1.0f - ((float)y / H) * 0.7f;
-        spr2.fillRect(x, y, 2, 2, hsvTo565(h, 1.0f, v));
-      }
-    }
+    for (int y = oy; y < oy + bandH; y += 2) for (int x = 0; x < W; x += 2) spr2.fillRect(x, y - oy, 2, 2, hsvTo565(((float)x / W) * 360.0f, 1.0f, 1.0f - ((float)y / H) * 0.7f));
   } else if (pat == 8) {
-    bool land = (currentOri != 0);
-    int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
-    int ox = land ? 0 : 19, oy = land ? 19 : 0;
-    for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) {
-      uint16_t c = ((x == 0 || x == maxX - 1 || y == 0 || y == maxY - 1)) ? 0xF800 : (((x + y) & 1) ? 0x07FF : 0x2104);
-      spr2.fillRect(ox + x * 5, oy + y * 5, 4, 4, c);
-    }
-  } else { // Pattern 9: Rich test card for Lower screen
-    for (int y = 0; y < H; y++) spr2.fillRect(0, y, W, 1, lgfx::color565(30 + (y * 160) / H, 20, 140 - (y * 100) / H));
-    spr2.fillSmoothCircle(W / 2, H / 2 - 14, 24, lgfx::color565(245, 194, 158));
-    spr2.fillRect(10, H - 30, 24, 18, 0xFD20);
-    spr2.fillRect(40, H - 30, 24, 18, 0x07FF);
-    spr2.fillRect(70, H - 30, 24, 18, 0xF81F);
-    spr2.fillRect(100, H - 30, 20, 18, 0x07E0);
+    bool land = (currentOri != 0); int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+    int ox = (land ? 0 : 19) + pxOff, py0 = (land ? 19 : 0) + pyOff;
+    for (int y = 0; y < maxY; y++) { int sy = py0 + y * 5 - oy; if (sy + 4 <= 0 || sy >= bandH) continue; for (int x = 0; x < maxX; x++) { uint16_t c = (x == 0 || x == maxX - 1 || y == 0 || y == maxY - 1) ? 0xF800 : (((x + y) & 1) ? 0x07FF : 0x2104); spr2.fillRect(ox + x * 5, sy, 4, 4, c); } }
+  } else {
+    for (int y = oy; y < oy + bandH; y++) spr2.fillRect(0, y - oy, W, 1, lgfx::color565(30 + (y * 160) / H, 20, 140 - (y * 100) / H));
+    spr2.fillSmoothCircle(W / 2 + pxOff, H / 2 - 14 - oy + pyOff, 24, lgfx::color565(245, 194, 158));
+    spr2.fillRect(10 + pxOff, H - 30 - oy + pyOff, 24, 18, 0xFD20); spr2.fillRect(40 + pxOff, H - 30 - oy + pyOff, 24, 18, 0x07FF);
+    spr2.fillRect(70 + pxOff, H - 30 - oy + pyOff, 24, 18, 0xF81F); spr2.fillRect(100 + pxOff, H - 30 - oy + pyOff, 20, 18, 0x07E0);
   }
 }
 
@@ -1294,12 +1563,13 @@ void drawCircularBezel(UpperCanvas& uc, uint16_t ringColor) {
 }
 
 void drawSavedAnimOnRound(UpperCanvas& uc, int slotIdx, int frameIdx) {
-  if (!loadAnimSlotFS(slotIdx)) return;
+  if (!animBufU || !loadAnimSlotInto(slotIdx, animBufU, loadedAnimSlotU)) return;
   bool is24 = (animIdx.items[slotIdx].target == 1);
   int W = is24 ? 24 : 18, H = is24 ? 24 : 32;
   int ox = is24 ? 0 : 57, oy = is24 ? 0 : 8, sz = is24 ? 10 : 7;
+  const uint16_t* fr = &animBufU[frameIdx * 576];
   for (int r = 0; r < H; r++) for (int c = 0; c < W; c++) {
-    uint16_t col = animBuf[frameIdx][r * W + c];
+    uint16_t col = fr[r * W + c];
     if (col > 0) uc.fillRect(ox + c * sz, oy + r * sz, sz, sz, col);
   }
 }
@@ -1312,7 +1582,9 @@ void drawUpperPass(UpperCanvas& uc, const uint8_t* jpgData, size_t jpgLen) {
   }
 
   uint8_t p = activeUpperPill();
-  if (p >= 24 && p < 27 && jpgData && jpgLen > 0) {
+  if (p >= 27 && p <= 32) {
+    drawPetPass(uc);
+  } else if (p >= 24 && p < 27 && jpgData && jpgLen > 0) {
     uc.drawJpgMem(jpgData, jpgLen, 0, 0);
   } else if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) {
     drawCodePill(uc, p - 14);
@@ -1337,23 +1609,15 @@ void drawUpperPass(UpperCanvas& uc, const uint8_t* jpgData, size_t jpgLen) {
       uc.setTextSize(2); uc.setTextColor(accent); uc.setCursor(102, 126); uc.print(sb);
       drawProgressDots(uc, clockSec / 60.0f, accent);
     } else if (p == 1) {
-      for (int h = 0; h < 12; h++) {
-        float a = (h * 30.0f - 90.0f) * PI / 180.0f;
-        uc.drawWideLine(120 + cos(a)*89, 120 + sin(a)*89, 120 + cos(a)*100, 120 + sin(a)*100, (h % 3 == 0) ? 2.5f : 1.5f, (h % 3 == 0) ? accent : 0x7BEF);
-      }
-      float ha = (((clockHour % 12) + clockMin / 60.0f) * 30.0f - 90.0f) * PI / 180.0f;
-      float ma = ((clockMin + clockSec / 60.0f) * 6.0f - 90.0f) * PI / 180.0f;
-      float sa = (clockSec * 6.0f - 90.0f) * PI / 180.0f;
+      for (int h = 0; h < 12; h++) { float a = (h * 30.0f - 90.0f) * PI / 180.0f; uc.drawWideLine(120 + cos(a)*89, 120 + sin(a)*89, 120 + cos(a)*100, 120 + sin(a)*100, (h % 3 == 0) ? 2.5f : 1.5f, (h % 3 == 0) ? accent : 0x7BEF); }
+      float ha = (((clockHour % 12) + clockMin / 60.0f) * 30.0f - 90.0f) * PI / 180.0f, ma = ((clockMin + clockSec / 60.0f) * 6.0f - 90.0f) * PI / 180.0f, sa = (clockSec * 6.0f - 90.0f) * PI / 180.0f;
       uc.drawWideLine(120, 120, 120 + cos(ha)*48, 120 + sin(ha)*48, 4.0f, ST77XX_WHITE);
       uc.drawWideLine(120, 120, 120 + cos(ma)*74, 120 + sin(ma)*74, 3.0f, 0xBDF7);
       uc.drawWideLine(120, 120, 120 + cos(sa)*84, 120 + sin(sa)*84, 1.8f, accent);
       uc.fillSmoothCircle(120, 120, 5, accent);
     } else if (p == 2) {
-      if (loadAnimSlotFS(0)) {
-        for (int r = 10; r < 22; r++) for (int c = 4; c < 14; c++) {
-          uint16_t col = animBuf[0][r * 18 + c];
-          uc.fillRoundRect(75 + (c - 4) * 9, 96 + (r - 10) * 9, 7, 7, 1, col == 0 ? 0x1082 : col);
-        }
+      if (animBufU && loadAnimSlotInto(0, animBufU, loadedAnimSlotU)) {
+        for (int r = 10; r < 22; r++) for (int c = 4; c < 14; c++) { uint16_t col = animBufU[r * 18 + c]; uc.fillRoundRect(75 + (c - 4) * 9, 96 + (r - 10) * 9, 7, 7, 1, col == 0 ? 0x1082 : col); }
       }
       char buf[10]; sprintf(buf, "%02d:%02d", clockHour, clockMin);
       uc.setTextSize(3); uc.setTextColor(ST77XX_WHITE); uc.setCursor(76, 54); uc.print(buf);
@@ -1437,15 +1701,16 @@ void drawUpperUI() {
   uint8_t* jpgData = nullptr; size_t jpgLen = 0;
   uint8_t p = activeUpperPill();
   if (calPattern == 9 && (calTarget == 0 || calTarget == 2)) jpgData = loadFileBytes("/cal_img.jpg", &jpgLen);
-  else if (calPattern == 0 && p >= 24 && p < 27 && photoIdx.items[p - 24].valid) jpgData = loadFileBytes(photoFilePath(p - 24).c_str(), &jpgLen);
+  else if (calPattern == 0 && p >= 24 && p < 27 && photoIdx.items[p - 24].valid) jpgData = loadFileBytes(photoFilePath('u', p - 24).c_str(), &jpgLen);
+  else if (calPattern == 0 && p >= 27 && p <= 32) preparePetFrame(p);
 
   tft.startWrite();
   for (int band = 0; band < 3; band++) {
-    int16_t oy = band * 80;
-    UpperCanvas uc(&spr1, oy);
+    int16_t oy = band * 80 - calStore.scr[0].offY;
+    UpperCanvas uc(&spr1, calStore.scr[0].offX, oy);
     drawUpperPass(uc, jpgData, jpgLen);
     applyCalToSprite(spr1, 0, spr1BigEndian);
-    spr1.pushSprite(0, oy);
+    spr1.pushSprite(0, band * 80);
     tft.waitDMA();
   }
   tft.endWrite();
@@ -1458,174 +1723,154 @@ void matDrawDigit(int dIdx, int ox, int oy, uint16_t col, int maxX, int maxY) {
   for (int r = 0; r < 7; r++) {
     uint8_t rb = FONT_5X7[dIdx][r];
     for (int k = 0; k < w; k++) {
-      if ((rb >> (w - 1 - k)) & 1) {
-        int x = ox + k, y = oy + r;
-        if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col;
-      }
+      if ((rb >> (w - 1 - k)) & 1) { int x = ox + k, y = oy + r; if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col; }
     }
   }
 }
 
-void drawLowerUI() {
-  if (!screenOn) return;
-  spr2.fillScreen(ST77XX_BLACK);
+void buildLowerMatrixBuffer(bool land, int maxX, int maxY, uint8_t lp) {
+  uint16_t accent = ACCENT_COLORS[themeIdx];
+  for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = 0x1082;
 
-  if (calPattern > 0 && (calTarget == 1 || calTarget == 2)) {
-    drawCalPatternLower(calPattern);
-  } else {
-    uint8_t lp = activeLowerPill();
-    bool land = (currentOri != 0);
-    int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
-    uint16_t accent = ACCENT_COLORS[themeIdx];
-
-    if (lp >= 8 && lp < 14 && (lp - 8) < animIdx.count && loadAnimSlotFS(lp - 8)) {
-      int ai = lp - 8;
-      int f = loAnimFrame % max(1, (int)animIdx.items[ai].len);
-      int sz = land ? 3 : 5, bl = land ? 2 : 4, ox = land ? 53 : 19, oy = land ? 16 : 0;
-      for (int r = 0; r < 32; r++) for (int c = 0; c < 18; c++) {
-        uint16_t col = animBuf[f][r * 18 + c];
-        spr2.fillRect(ox + c * sz, oy + r * sz, bl, bl, col == 0 ? 0x1082 : col);
-      }
+  if (lp == 21) { // Pet Mini Dots (1-3 reactive Shimeji pixels)
+    if (petSleeping) {
+      uint16_t slpCol = ((millis() / 700) & 1) ? 0x07FF : 0x18E3;
+      matBuf[maxY - 2][2] = slpCol;
     } else {
-      for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = 0x1082;
-
-      if (lp >= 14 && (lp - 14) < lCodeMeta.count) {
-        String s = String(lScripts[lp - 14]);
-        uint8_t up = activeUpperPill();
-        int uVal = (up >= 14 && up < 18 && (up - 14) < uCodeMeta.count) ? uCodeVal[up - 14] : clockSec;
-        int pos = 0;
-        while (pos < (int)s.length()) {
-          int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
-          String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
-          if (line.length() == 0 || line.startsWith("@") || line.startsWith("#")) continue;
-          int sp = line.indexOf(' ');
-          String cmd = (sp > 0) ? line.substring(0, sp) : line;
-          int lsp = line.lastIndexOf(' ');
-          uint16_t col = (lsp > 0 && line.charAt(lsp + 1) == '#') ? parseHex565(line.substring(lsp + 1)) : accent;
-
-          if (cmd == "FILL") {
-            for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = col;
-          } else if (cmd == "RAIN") {
-            for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = col; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
-          } else if (cmd == "BAR") {
-            int s1 = line.indexOf(' ', 4), s2 = line.indexOf(' ', s1 + 1);
-            String src = line.substring(4, s1);
-            float mx = max(1.0f, line.substring(s1 + 1, s2).toFloat());
-            int fw = round(((src == "SS" ? clockSec : uVal) / mx) * (maxX - 2));
-            for (int x = 1; x < maxX - 1; x++) { matBuf[maxY - 3][x] = (x - 1) < fw ? col : 0x18E3; matBuf[maxY - 2][x] = (x - 1) < fw ? col : 0x18E3; }
-          } else if (cmd == "DIGITS") {
-            int s1 = line.indexOf(' ', 7), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
-            int ox = line.substring(7, s1).toInt(), oy = line.substring(s1 + 1, s2).toInt();
-            String src = line.substring(s2 + 1, s3);
-            if (src == "TIME") {
-              if (!land) {
-                matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 7, oy, col, maxX, maxY);
-                matDrawDigit(clockMin / 10, ox, oy + 9, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 7, oy + 9, col, maxX, maxY);
-              } else {
-                matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 6, oy, col, maxX, maxY);
-                matDrawDigit(10, ox + 11, oy, col, maxX, maxY);
-                matDrawDigit(clockMin / 10, ox + 15, oy, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 21, oy, col, maxX, maxY);
-              }
-            } else {
-              matDrawDigit((uVal / 10) % 10, ox, oy, col, maxX, maxY); matDrawDigit(uVal % 10, ox + 6, oy, col, maxX, maxY);
-            }
-          } else {
-            int n[4], nc = 0, c = sp + 1;
-            while (c < (int)line.length() && nc < 4) { int nx = line.indexOf(' ', c); if (nx < 0) nx = line.length(); String t = line.substring(c, nx); if (t.startsWith("#")) break; n[nc++] = t.toInt(); c = nx + 1; }
-            if (cmd == "PIXEL" && nc >= 2 && n[0] >= 0 && n[0] < maxX && n[1] >= 0 && n[1] < maxY) matBuf[n[1]][n[0]] = col;
-            else if (cmd == "RECT" && nc >= 4) {
-              for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX) { if (n[1] >= 0 && n[1] < maxY) matBuf[n[1]][x] = col; if (n[1] + n[3] - 1 >= 0 && n[1] + n[3] - 1 < maxY) matBuf[n[1] + n[3] - 1][x] = col; }
-              for (int y = n[1]; y < n[1] + n[3]; y++) if (y >= 0 && y < maxY) { if (n[0] >= 0 && n[0] < maxX) matBuf[y][n[0]] = col; if (n[0] + n[2] - 1 >= 0 && n[0] + n[2] - 1 < maxX) matBuf[y][n[0] + n[2] - 1] = col; }
-            } else if (cmd == "FILLRECT" && nc >= 4) {
-              for (int y = n[1]; y < n[1] + n[3]; y++) for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col;
-            }
-          }
-        }
-      } else if (lp == 0) {
-        if (!land) {
-          matDrawDigit(clockHour / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(clockMin / 10, 3, 16, accent, maxX, maxY);      matDrawDigit(clockMin % 10, 10, 16, accent, maxX, maxY);
-        } else {
-          matDrawDigit(clockHour / 10, 3, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 9, 5, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(10, 14, 5, accent, maxX, maxY);
-          matDrawDigit(clockMin / 10, 18, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockMin % 10, 24, 5, ST77XX_WHITE, maxX, maxY);
-        }
-      } else if (lp == 1) {
-        int m = pomoSecondsLeft / 60, s = pomoSecondsLeft % 60;
-        uint16_t pc = pomoIsBreak ? 0x07FF : accent;
-        float pr = (float)pomoSecondsLeft / max(1, (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60);
-        if (!land) {
-          matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 2, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(s / 10, 3, 11, pc, maxX, maxY);          matDrawDigit(s % 10, 10, 11, pc, maxX, maxY);
-          int fh = round(pr * 14);
-          for (int x = 2; x < 16; x++) for (int y = 27; y < 30; y++) matBuf[y][x] = ((x - 2) < fh) ? pc : 0x18E3;
-        } else {
-          matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 2, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(10, 14, 2, pc, maxX, maxY);
-          matDrawDigit(s / 10, 18, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 2, ST77XX_WHITE, maxX, maxY);
-          int fw = round(pr * 28);
-          for (int x = 0; x < 28; x++) { matBuf[13][2 + x] = (x < fw) ? pc : 0x18E3; matBuf[14][2 + x] = (x < fw) ? pc : 0x18E3; }
-        }
-      } else if (lp == 2) {
-        uint16_t wC = (chessTurn == 0) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
-        uint16_t bC = (chessTurn == 1) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
-        if (!land) {
-          for (int y = 2; y < 14; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = wC;
-          for (int x = 1; x < 17; x++) matBuf[15][x] = accent;
-          for (int y = 17; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = bC;
-        } else {
-          for (int y = 2; y < 16; y++) for (int x = 2; x < 14; x++) matBuf[y][x] = wC;
-          for (int y = 1; y < 17; y++) matBuf[y][15] = accent;
-          for (int y = 2; y < 16; y++) for (int x = 17; x < 30; x++) matBuf[y][x] = bC;
-        }
-      } else if (lp == 3) {
-        int val = (activeUpperPill() == 6) ? eggSecondsLeft : swSeconds;
-        int m = val / 60, s = val % 60;
-        if (!land) {
-          matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 4, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(s / 10, 3, 15, accent, maxX, maxY);      matDrawDigit(s % 10, 10, 15, accent, maxX, maxY);
-        } else {
-          matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 4, ST77XX_WHITE, maxX, maxY);
-          matDrawDigit(10, 14, 4, accent, maxX, maxY);
-          matDrawDigit(s / 10, 18, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 4, ST77XX_WHITE, maxX, maxY);
-        }
-      } else if (lp == 4) {
-        int ph = breathTick / 4;
-        uint16_t cols[4] = {0x07E0, 0xFD20, 0x07FF, 0xF81F};
-        uint16_t col = breathRunning ? cols[ph] : 0x07FF;
-        int hw = breathRunning ? (ph == 0 ? (breathTick % 4 + 1) * 3 + 2 : ph == 1 ? 14 : ph == 2 ? 14 - (breathTick % 4 + 1) * 3 : 2) : 6;
-        if (!land) { for (int y = 30 - hw * 2; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
-        else       { for (int y = 3; y < 15; y++) for (int x = 16 - hw; x < 16 + hw; x++) matBuf[y][x] = col; }
-      } else if (lp == 5) {
-        uint8_t up = activeUpperPill();
-        int ci = (up >= 8 && up < 14 && (up - 8) < store.count) ? (up - 8) : 0;
-        uint16_t col = PIX_PALETTE[store.apps[ci].colorIdx & 0x07];
-        float pr = (float)custVal[ci] / max(1, (int)store.apps[ci].target);
-        if (!land) { int h = round(pr * 28); for (int y = 30 - h; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
-        else       { int w = round(pr * 28); for (int y = 3; y < 15; y++) for (int x = 2; x < 2 + w; x++) matBuf[y][x] = col; }
-      } else if (lp == 6) {
-        const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
-        int sh = loAnimFrame % 2;
-        for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) {
-          uint8_t v = cup[r][c] - '0';
-          if (v) { int px = (land ? 12 : 5) + c + (r < 2 ? sh : 0), py = (land ? 5 : 12) + r; if (px < maxX && py < maxY) matBuf[py][px] = PIX_PALETTE[v]; }
-        }
-      } else {
-        for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = 0x07FF; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
-      }
-
-      int ox = land ? 0 : 19, oy = land ? 19 : 0;
-      for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) {
-        spr2.fillRect(ox + x * 5, oy + y * 5, 4, 4, matBuf[y][x]);
-      }
+      int px = constrain((int)roundf(((petX + 48.0f) / 96.0f) * (maxX - 3)) + 1, 1, maxX - 2);
+      int py = constrain((int)roundf(((petY + 48.0f) / 96.0f) * (maxY - 4)) + 2, 1, maxY - 2);
+      int hop = (petHappyT > 0.1f) ? -1 : ((millis() / 400) & 1 ? 0 : -1);
+      uint16_t petCol = (petHappyT > 0.1f) ? 0xFFE0 : 0xFD20;
+      matBuf[constrain(py + hop, 0, maxY - 1)][px] = petCol;
+      matBuf[constrain(py + hop + 1, 0, maxY - 1)][px] = 0xFFFF;
+      if (petHappyT > 0.25f && px + 1 < maxX) matBuf[constrain(py - 2, 0, maxY - 1)][px + 1] = 0x07FF;
     }
+    return;
   }
 
-  applyCalToSprite(spr2, 1, spr2BigEndian);
+  if (lp >= 14 && lp < 18 && (lp - 14) < lCodeMeta.count) {
+    String s = String(lScripts[lp - 14]);
+    uint8_t up = activeUpperPill();
+    int uVal = (up >= 14 && up < 18 && (up - 14) < uCodeMeta.count) ? uCodeVal[up - 14] : clockSec;
+    int pos = 0;
+    while (pos < (int)s.length()) {
+      int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
+      String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
+      if (line.length() == 0 || line.startsWith("@") || line.startsWith("#")) continue;
+      int sp = line.indexOf(' ');
+      String cmd = (sp > 0) ? line.substring(0, sp) : line;
+      int lsp = line.lastIndexOf(' ');
+      uint16_t col = (lsp > 0 && line.charAt(lsp + 1) == '#') ? parseHex565(line.substring(lsp + 1)) : accent;
+
+      if (cmd == "FILL") { for (int y = 0; y < maxY; y++) for (int x = 0; x < maxX; x++) matBuf[y][x] = col; }
+      else if (cmd == "RAIN") { for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = col; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; } }
+      else if (cmd == "BAR") {
+        int s1 = line.indexOf(' ', 4), s2 = line.indexOf(' ', s1 + 1);
+        String src = line.substring(4, s1); float mx = max(1.0f, line.substring(s1 + 1, s2).toFloat());
+        int fw = round(((src == "SS" ? clockSec : uVal) / mx) * (maxX - 2));
+        for (int x = 1; x < maxX - 1; x++) { matBuf[maxY - 3][x] = (x - 1) < fw ? col : 0x18E3; matBuf[maxY - 2][x] = (x - 1) < fw ? col : 0x18E3; }
+      } else if (cmd == "DIGITS") {
+        int s1 = line.indexOf(' ', 7), s2 = line.indexOf(' ', s1 + 1), s3 = line.indexOf(' ', s2 + 1);
+        int ox = line.substring(7, s1).toInt(), oy = line.substring(s1 + 1, s2).toInt(); String src = line.substring(s2 + 1, s3);
+        if (src == "TIME") {
+          if (!land) { matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 7, oy, col, maxX, maxY); matDrawDigit(clockMin / 10, ox, oy + 9, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 7, oy + 9, col, maxX, maxY); }
+          else       { matDrawDigit(clockHour / 10, ox, oy, col, maxX, maxY); matDrawDigit(clockHour % 10, ox + 6, oy, col, maxX, maxY); matDrawDigit(10, ox + 11, oy, col, maxX, maxY); matDrawDigit(clockMin / 10, ox + 15, oy, col, maxX, maxY); matDrawDigit(clockMin % 10, ox + 21, oy, col, maxX, maxY); }
+        } else { matDrawDigit((uVal / 10) % 10, ox, oy, col, maxX, maxY); matDrawDigit(uVal % 10, ox + 6, oy, col, maxX, maxY); }
+      } else {
+        int n[4], nc = 0, c = sp + 1;
+        while (c < (int)line.length() && nc < 4) { int nx = line.indexOf(' ', c); if (nx < 0) nx = line.length(); String t = line.substring(c, nx); if (t.startsWith("#")) break; n[nc++] = t.toInt(); c = nx + 1; }
+        if (cmd == "PIXEL" && nc >= 2 && n[0] >= 0 && n[0] < maxX && n[1] >= 0 && n[1] < maxY) matBuf[n[1]][n[0]] = col;
+        else if (cmd == "RECT" && nc >= 4) {
+          for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX) { if (n[1] >= 0 && n[1] < maxY) matBuf[n[1]][x] = col; if (n[1] + n[3] - 1 >= 0 && n[1] + n[3] - 1 < maxY) matBuf[n[1] + n[3] - 1][x] = col; }
+          for (int y = n[1]; y < n[1] + n[3]; y++) if (y >= 0 && y < maxY) { if (n[0] >= 0 && n[0] < maxX) matBuf[y][n[0]] = col; if (n[0] + n[2] - 1 >= 0 && n[0] + n[2] - 1 < maxX) matBuf[y][n[0] + n[2] - 1] = col; }
+        } else if (cmd == "FILLRECT" && nc >= 4) {
+          for (int y = n[1]; y < n[1] + n[3]; y++) for (int x = n[0]; x < n[0] + n[2]; x++) if (x >= 0 && x < maxX && y >= 0 && y < maxY) matBuf[y][x] = col;
+        }
+      }
+    }
+  } else if (lp == 0) {
+    if (!land) { matDrawDigit(clockHour / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 10, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockMin / 10, 3, 16, accent, maxX, maxY); matDrawDigit(clockMin % 10, 10, 16, accent, maxX, maxY); }
+    else       { matDrawDigit(clockHour / 10, 3, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockHour % 10, 9, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(10, 14, 5, accent, maxX, maxY); matDrawDigit(clockMin / 10, 18, 5, ST77XX_WHITE, maxX, maxY); matDrawDigit(clockMin % 10, 24, 5, ST77XX_WHITE, maxX, maxY); }
+  } else if (lp == 1) {
+    int m = pomoSecondsLeft / 60, s = pomoSecondsLeft % 60; uint16_t pc = pomoIsBreak ? 0x07FF : accent;
+    float pr = (float)pomoSecondsLeft / max(1, (pomoIsBreak ? pomoBreakMinutes : pomoSetMinutes) * 60);
+    if (!land) { matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(s / 10, 3, 11, pc, maxX, maxY); matDrawDigit(s % 10, 10, 11, pc, maxX, maxY); int fh = round(pr * 14); for (int x = 2; x < 16; x++) for (int y = 27; y < 30; y++) matBuf[y][x] = ((x - 2) < fh) ? pc : 0x18E3; }
+    else       { matDrawDigit(m / 10, 3, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(10, 14, 2, pc, maxX, maxY); matDrawDigit(s / 10, 18, 2, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 2, ST77XX_WHITE, maxX, maxY); int fw = round(pr * 28); for (int x = 0; x < 28; x++) { matBuf[13][2 + x] = (x < fw) ? pc : 0x18E3; matBuf[14][2 + x] = (x < fw) ? pc : 0x18E3; } }
+  } else if (lp == 2) {
+    uint16_t wC = (chessTurn == 0) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104, bC = (chessTurn == 1) ? (chessRunning ? 0x07E0 : ST77XX_WHITE) : 0x2104;
+    if (!land) { for (int y = 2; y < 14; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = wC; for (int x = 1; x < 17; x++) matBuf[15][x] = accent; for (int y = 17; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = bC; }
+    else       { for (int y = 2; y < 16; y++) for (int x = 2; x < 14; x++) matBuf[y][x] = wC; for (int y = 1; y < 17; y++) matBuf[y][15] = accent; for (int y = 2; y < 16; y++) for (int x = 17; x < 30; x++) matBuf[y][x] = bC; }
+  } else if (lp == 3) {
+    int val = (activeUpperPill() == 6) ? eggSecondsLeft : swSeconds; int m = val / 60, s = val % 60;
+    if (!land) { matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 10, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(s / 10, 3, 15, accent, maxX, maxY); matDrawDigit(s % 10, 10, 15, accent, maxX, maxY); }
+    else       { matDrawDigit(m / 10, 3, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(m % 10, 9, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(10, 14, 4, accent, maxX, maxY); matDrawDigit(s / 10, 18, 4, ST77XX_WHITE, maxX, maxY); matDrawDigit(s % 10, 24, 4, ST77XX_WHITE, maxX, maxY); }
+  } else if (lp == 4) {
+    int ph = breathTick / 4; uint16_t cols[4] = {0x07E0, 0xFD20, 0x07FF, 0xF81F}; uint16_t col = breathRunning ? cols[ph] : 0x07FF;
+    int hw = breathRunning ? (ph == 0 ? (breathTick % 4 + 1) * 3 + 2 : ph == 1 ? 14 : ph == 2 ? 14 - (breathTick % 4 + 1) * 3 : 2) : 6;
+    if (!land) { for (int y = 30 - hw * 2; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
+    else       { for (int y = 3; y < 15; y++) for (int x = 16 - hw; x < 16 + hw; x++) matBuf[y][x] = col; }
+  } else if (lp == 5) {
+    uint8_t up = activeUpperPill(); int ci = (up >= 8 && up < 14 && (up - 8) < store.count) ? (up - 8) : 0;
+    uint16_t col = PIX_PALETTE[store.apps[ci].colorIdx & 0x07]; float pr = (float)custVal[ci] / max(1, (int)store.apps[ci].target);
+    if (!land) { int h = round(pr * 28); for (int y = 30 - h; y < 30; y++) for (int x = 2; x < 16; x++) matBuf[y][x] = col; }
+    else       { int w = round(pr * 28); for (int y = 3; y < 15; y++) for (int x = 2; x < 2 + w; x++) matBuf[y][x] = col; }
+  } else if (lp == 6) {
+    const char* cup[8] = {"00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"};
+    int sh = loAnimFrame % 2;
+    for (int r = 0; r < 8; r++) for (int c = 0; c < 8; c++) { uint8_t v = cup[r][c] - '0'; if (v) { int px = (land ? 12 : 5) + c + (r < 2 ? sh : 0), py = (land ? 5 : 12) + r; if (px < maxX && py < maxY) matBuf[py][px] = PIX_PALETTE[v]; } }
+  } else {
+    for (int x = 0; x < maxX; x += 2) { int y = (x * 3 + loAnimFrame * 2) % maxY; matBuf[y][x] = 0x07FF; matBuf[(y + 1) % maxY][x] = ST77XX_WHITE; }
+  }
+}
+
+void drawLowerUI() {
+  if (!screenOn || !lowerBuf) return;
+  int W = tft2.width(), H = tft2.height(), bandH = H / 2;
+  bool land = (currentOri != 0);
+  int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+  int pxOff = calStore.scr[1].offX, pyOff = calStore.scr[1].offY;
+  uint8_t lp = activeLowerPill();
+
+  bool isCal = (calPattern > 0 && (calTarget == 1 || calTarget == 2));
+  uint8_t* lJpgData = nullptr; size_t lJpgLen = 0;
+  bool isPhoto = (!isCal && lp >= 18 && lp < 21 && lPhotoIdx.items[lp - 18].valid);
+  if (isPhoto) lJpgData = loadFileBytes(photoFilePath('l', lp - 18).c_str(), &lJpgLen);
+  bool isAnim = (!isCal && !isPhoto && animBufL && lp >= 8 && lp < 14 && (lp - 8) < animIdx.count && loadAnimSlotInto(lp - 8, animBufL, loadedAnimSlotL));
+
+  if (!isCal && !isPhoto && !isAnim) buildLowerMatrixBuffer(land, maxX, maxY, lp);
+
   tft2.startWrite();
-  spr2.pushSprite(0, 0);
-  tft2.waitDMA();
+  for (int band = 0; band < 2; band++) {
+    int oy = band * bandH;
+    spr2.fillScreen(ST77XX_BLACK);
+    if (isCal) {
+      drawCalPatternLowerBand(calPattern, oy, W, H, bandH, pxOff, pyOff);
+    } else if (isPhoto && lJpgData && lJpgLen > 0) {
+      spr2.drawJpg(lJpgData, lJpgLen, (land ? 16 : 0) + pxOff, pyOff - oy);
+    } else if (isAnim) {
+      int ai = lp - 8;
+      int f = loAnimFrame % max(1, (int)animIdx.items[ai].len);
+      int sz = land ? 3 : 5, bl = land ? 2 : 4, ox = (land ? 53 : 19) + pxOff, py0 = (land ? 16 : 0) + pyOff;
+      const uint16_t* fr = &animBufL[f * 576];
+      for (int r = 0; r < 32; r++) {
+        int sy = py0 + r * sz - oy;
+        if (sy + bl <= 0 || sy >= bandH) continue;
+        for (int c = 0; c < 18; c++) { uint16_t col = fr[r * 18 + c]; spr2.fillRect(ox + c * sz, sy, bl, bl, col == 0 ? 0x1082 : col); }
+      }
+    } else {
+      int ox = (land ? 0 : 19) + pxOff, py0 = (land ? 19 : 0) + pyOff;
+      for (int y = 0; y < maxY; y++) {
+        int sy = py0 + y * 5 - oy;
+        if (sy + 4 <= 0 || sy >= bandH) continue;
+        for (int x = 0; x < maxX; x++) spr2.fillRect(ox + x * 5, sy, 4, 4, matBuf[y][x]);
+      }
+    }
+    applyCalToSprite(spr2, 1, spr2BigEndian);
+    spr2.pushSprite(0, oy);
+    tft2.waitDMA();
+  }
   tft2.endWrite();
+  if (lJpgData) free(lJpgData);
 }
 
 void flushDraw() {
@@ -1667,81 +1912,44 @@ String calJson(int s) {
   return "{\"invert\":" + String(c.invert) + ",\"bgr\":" + String(c.bgr) + ",\"vcom\":" + String(c.vcom) +
          ",\"gammaPreset\":" + String(c.gammaPreset) + ",\"rGain\":" + String(c.rGain) + ",\"gGain\":" + String(c.gGain) +
          ",\"bGain\":" + String(c.bGain) + ",\"gamma100\":" + String(c.gamma100) + ",\"blackLift\":" + String(c.blackLift) +
-         ",\"sat\":" + String(c.sat) + "}";
+         ",\"sat\":" + String(c.sat) + ",\"geom\":" + String(c.geom) + ",\"offX\":" + String(c.offX) + ",\"offY\":" + String(c.offY) + "}";
 }
 
 void handleGetStudio() {
   String json = "{\"apps\":[";
-  for (int i = 0; i < store.count; i++) {
-    if (i > 0) json += ",";
-    json += "{\"name\":\"" + String(store.apps[i].name) + "\",\"type\":" + String(store.apps[i].type) + ",\"target\":" + String(store.apps[i].target) + ",\"color\":" + String(store.apps[i].colorIdx) + "}";
-  }
+  for (int i = 0; i < store.count; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(store.apps[i].name) + "\",\"type\":" + String(store.apps[i].type) + ",\"target\":" + String(store.apps[i].target) + ",\"color\":" + String(store.apps[i].colorIdx) + "}"; }
   json += "],\"anims\":[";
-  for (int i = 0; i < animIdx.count; i++) {
-    if (i > 0) json += ",";
-    json += "{\"name\":\"" + String(animIdx.items[i].name) + "\",\"tgt\":" + String(animIdx.items[i].target) + ",\"len\":" + String(animIdx.items[i].len) + ",\"fps\":" + String(animIdx.items[i].fps) + ",\"partner\":" + String(animIdx.items[i].partner) + "}";
-  }
+  for (int i = 0; i < animIdx.count; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(animIdx.items[i].name) + "\",\"tgt\":" + String(animIdx.items[i].target) + ",\"len\":" + String(animIdx.items[i].len) + ",\"fps\":" + String(animIdx.items[i].fps) + ",\"partner\":" + String(animIdx.items[i].partner) + "}"; }
   json += "],\"uScripts\":[";
-  for (int i = 0; i < uCodeMeta.count; i++) {
-    if (i > 0) json += ",";
-    json += "{\"name\":\"" + String(uCodeMeta.names[i]) + "\",\"partner\":" + String(uCodeMeta.partners[i]) + ",\"code\":\"" + escapeJson(uScripts[i]) + "\"}";
-  }
+  for (int i = 0; i < uCodeMeta.count; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(uCodeMeta.names[i]) + "\",\"partner\":" + String(uCodeMeta.partners[i]) + ",\"code\":\"" + escapeJson(uScripts[i]) + "\"}"; }
   json += "],\"lScripts\":[";
-  for (int i = 0; i < lCodeMeta.count; i++) {
-    if (i > 0) json += ",";
-    json += "{\"name\":\"" + String(lCodeMeta.names[i]) + "\",\"partner\":" + String(lCodeMeta.partners[i]) + ",\"code\":\"" + escapeJson(lScripts[i]) + "\"}";
-  }
+  for (int i = 0; i < lCodeMeta.count; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(lCodeMeta.names[i]) + "\",\"partner\":" + String(lCodeMeta.partners[i]) + ",\"code\":\"" + escapeJson(lScripts[i]) + "\"}"; }
   json += "],\"sfx\":[";
-  for (int i = 0; i < 4; i++) {
-    if (i > 0) json += ",";
-    SfxSlot& sl = sfxStore.slots[i];
-    json += "{\"name\":\"" + String(sl.name) + "\",\"mode\":" + String(sl.mode) + ",\"steps\":[";
-    for (int j = 0; j < sl.count; j++) { if (j > 0) json += ","; json += "[" + String(sl.steps[j].freq) + "," + String(sl.steps[j].duty) + "," + String(sl.steps[j].ms) + "]"; }
-    json += "]}";
-  }
+  for (int i = 0; i < 4; i++) { if (i > 0) json += ","; SfxSlot& sl = sfxStore.slots[i]; json += "{\"name\":\"" + String(sl.name) + "\",\"mode\":" + String(sl.mode) + ",\"steps\":["; for (int j = 0; j < sl.count; j++) { if (j > 0) json += ","; json += "[" + String(sl.steps[j].freq) + "," + String(sl.steps[j].duty) + "," + String(sl.steps[j].ms) + "]"; } json += "]}"; }
   json += "],\"vibe\":[";
-  for (int i = 0; i < 4; i++) {
-    if (i > 0) json += ",";
-    VibeSlot& vs = vibeStore.slots[i];
-    json += "{\"name\":\"" + String(vs.name) + "\",\"steps\":[";
-    for (int j = 0; j < vs.count; j++) { if (j > 0) json += ","; json += "[" + String(vs.steps[j].pwr) + "," + String(vs.steps[j].ms) + "]"; }
-    json += "]}";
-  }
-  json += "],\"photos\":[";
-  for (int i = 0; i < MAX_PHOTOS; i++) {
-    if (i > 0) json += ",";
-    json += "{\"name\":\"" + String(photoIdx.items[i].name) + "\",\"valid\":" + String(photoIdx.items[i].valid) + ",\"partner\":" + String(photoIdx.items[i].partner) + "}";
-  }
+  for (int i = 0; i < 4; i++) { if (i > 0) json += ","; VibeSlot& vs = vibeStore.slots[i]; json += "{\"name\":\"" + String(vs.name) + "\",\"steps\":["; for (int j = 0; j < vs.count; j++) { if (j > 0) json += ","; json += "[" + String(vs.steps[j].pwr) + "," + String(vs.steps[j].ms) + "]"; } json += "]}"; }
+  json += "],\"vibeAutoSync\":" + String(vibeAutoSync ? "true" : "false") + ",\"photos\":[";
+  for (int i = 0; i < MAX_PHOTOS; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(photoIdx.items[i].name) + "\",\"valid\":" + String(photoIdx.items[i].valid) + ",\"partner\":" + String(photoIdx.items[i].partner) + "}"; }
+  json += "],\"lPhotos\":[";
+  for (int i = 0; i < MAX_PHOTOS; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(lPhotoIdx.items[i].name) + "\",\"valid\":" + String(lPhotoIdx.items[i].valid) + ",\"partner\":" + String(lPhotoIdx.items[i].partner) + "}"; }
+  json += "],\"pets\":[";
+  for (int i = 0; i < MAX_CUSTOM_PETS; i++) { if (i > 0) json += ","; json += "{\"name\":\"" + String(petIdx.items[i].name) + "\",\"valid\":" + String(petIdx.items[i].valid) + ",\"partner\":" + String(petIdx.items[i].partner) + "}"; }
   json += "],\"cal\":[" + calJson(0) + "," + calJson(1) + "],\"calPat\":" + String(calPattern) + ",\"calTgt\":" + String(calTarget) + "}";
   reply(200, "application/json", json);
 }
 
 void handleSetCal() {
-  // Body: scr|invert|bgr|vcom|gammaPreset|rGain|gGain|bGain|gamma100|blackLift|sat|saveFlag
-  String b = server.arg("plain");
-  int vals[12], vc = 0, pos = 0;
-  while (pos <= (int)b.length() && vc < 12) {
-    int bar = b.indexOf('|', pos);
-    if (bar < 0) bar = b.length();
-    vals[vc++] = b.substring(pos, bar).toInt();
-    pos = bar + 1;
-  }
+  String b = server.arg("plain"); int vals[15], vc = 0, pos = 0;
+  while (pos <= (int)b.length() && vc < 15) { int bar = b.indexOf('|', pos); if (bar < 0) bar = b.length(); vals[vc++] = b.substring(pos, bar).toInt(); pos = bar + 1; }
   if (vc >= 11) {
-    int s = constrain(vals[0], 0, 1);
-    ScreenCal& c = calStore.scr[s];
-    c.invert      = vals[1] ? 1 : 0;
-    c.bgr         = vals[2] ? 1 : 0;
-    c.vcom        = (vals[3] == 255) ? 255 : constrain(vals[3], 0, 63);
-    c.gammaPreset = constrain(vals[4], 0, 3);
-    c.rGain       = constrain(vals[5], 50, 150);
-    c.gGain       = constrain(vals[6], 50, 150);
-    c.bGain       = constrain(vals[7], 50, 150);
-    c.gamma100    = constrain(vals[8], 60, 180);
-    c.blackLift   = constrain(vals[9], 0, 40);
-    c.sat         = constrain(vals[10], 50, 150);
-    rebuildCalLut(s);
-    applyHwPanelCal(s);
-    if (vc >= 12 && vals[11] == 1) saveCalFS();
+    int s = constrain(vals[0], 0, 1); ScreenCal& c = calStore.scr[s]; uint8_t prevGeom = c.geom;
+    c.invert = vals[1] ? 1 : 0; c.bgr = vals[2] ? 1 : 0; c.vcom = (vals[3] == 255) ? 255 : constrain(vals[3], 0, 63);
+    c.gammaPreset = constrain(vals[4], 0, 3); c.rGain = constrain(vals[5], 50, 150); c.gGain = constrain(vals[6], 50, 150); c.bGain = constrain(vals[7], 50, 150);
+    c.gamma100 = constrain(vals[8], 60, 180); c.blackLift = constrain(vals[9], 0, 40); c.sat = constrain(vals[10], 50, 150);
+    if (vc >= 14) { c.geom = vals[11] ? 1 : 0; c.offX = (int8_t)constrain(vals[12], -8, 8); c.offY = (int8_t)constrain(vals[13], -8, 8); }
+    rebuildCalLut(s); applyHwPanelCal(s);
+    if (s == 1 && c.geom != prevGeom) { tft2.setGeom(c.geom); setOrientation(currentOri); }
+    if ((vc >= 15 && vals[14] == 1) || (vc == 12 && vals[11] == 1)) saveCalFS();
     needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
   }
   reply(200, "text/plain", "OK");
@@ -1752,57 +1960,134 @@ void handleSaveCalImg() {
   uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)36000);
   if (len > 100) {
     File f = LittleFS.open("/cal_img.jpg", "w");
-    if (f) {
-      for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; uint8_t b = (uint8_t)strtoul(t, NULL, 16); f.write(b); }
-      f.close();
-    }
+    if (f) { for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; f.write((uint8_t)strtoul(t, NULL, 16)); } f.close(); }
     calPattern = 9; needsFullRedraw = true; flushDraw();
   }
   reply(200, "text/plain", "OK");
 }
 
 void handleSavePhoto() {
-  // Body: slot|NAME|partner|hex
+  // Body: scr|slot|NAME|partner|hex
   String b = server.arg("plain");
-  int p1 = b.indexOf('|'), p2 = b.indexOf('|', p1 + 1), p3 = b.indexOf('|', p2 + 1);
-  if (p1 > 0 && p2 > p1 && p3 > p2) {
-    int slot = constrain(b.substring(0, p1).toInt(), 0, MAX_PHOTOS - 1);
-    b.substring(p1 + 1, p2).toCharArray(photoIdx.items[slot].name, 13);
-    photoIdx.items[slot].partner = constrain(b.substring(p2 + 1, p3).toInt(), 0, 255);
-    String hex = b.substring(p3 + 1);
+  int p1 = b.indexOf('|'), p2 = b.indexOf('|', p1 + 1), p3 = b.indexOf('|', p2 + 1), p4 = b.indexOf('|', p3 + 1);
+  if (p1 > 0 && p2 > p1 && p3 > p2 && p4 > p3) {
+    char scr = b.charAt(0);
+    int slot = constrain(b.substring(p1 + 1, p2).toInt(), 0, MAX_PHOTOS - 1);
+    PhotoIndex& pi = (scr == 'l') ? lPhotoIdx : photoIdx;
+    b.substring(p2 + 1, p3).toCharArray(pi.items[slot].name, 13);
+    pi.items[slot].partner = constrain(b.substring(p3 + 1, p4).toInt(), 0, 255);
+    String hex = b.substring(p4 + 1);
     uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)36000);
     if (len > 100) {
-      File f = LittleFS.open(photoFilePath(slot), "w");
-      if (f) {
-        for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; uint8_t bt = (uint8_t)strtoul(t, NULL, 16); f.write(bt); }
-        f.close();
-      }
-      photoIdx.items[slot].valid = 1;
-      savePhotoIdxFS();
-      if (activeUpperPill() == 24 + slot) { needsFullRedraw = true; flushDraw(); }
-      playSound(2);
+      File f = LittleFS.open(photoFilePath(scr, slot), "w");
+      if (f) { for (uint32_t i = 0; i < len; i++) { char t[3] = { hex[i*2], hex[i*2+1], 0 }; f.write((uint8_t)strtoul(t, NULL, 16)); } f.close(); }
+      pi.items[slot].valid = 1;
+      savePhotoIdxFS(scr);
+      needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw(); playSound(2);
     }
   }
   reply(200, "text/plain", "OK");
 }
 
 void handleDelPhoto() {
+  char scr = server.hasArg("scr") ? server.arg("scr").charAt(0) : 'u';
   int slot = constrain(server.arg("val").toInt(), 0, MAX_PHOTOS - 1);
-  photoIdx.items[slot].valid = 0;
-  photoIdx.items[slot].name[0] = 0;
-  LittleFS.remove(photoFilePath(slot));
-  for (int o = 0; o < 3; o++) if (layout.upper[o] == 24 + slot) layout.upper[o] = 0;
-  savePhotoIdxFS(); saveLayoutFS(); needsFullRedraw = true; flushDraw();
+  PhotoIndex& pi = (scr == 'l') ? lPhotoIdx : photoIdx;
+  pi.items[slot].valid = 0; pi.items[slot].name[0] = 0;
+  LittleFS.remove(photoFilePath(scr, slot));
+  for (int o = 0; o < 3; o++) {
+    if (scr == 'u' && layout.upper[o] == 24 + slot) layout.upper[o] = 0;
+    else if (scr == 'l' && layout.lower[o] == 18 + slot) layout.lower[o] = 0;
+  }
+  savePhotoIdxFS(scr); saveLayoutFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
   reply(200, "text/plain", "OK");
 }
 
 void handleGetPhoto() {
+  char scr = server.hasArg("scr") ? server.arg("scr").charAt(0) : 'u';
   int slot = constrain(server.arg("val").toInt(), 0, MAX_PHOTOS - 1);
-  File f = LittleFS.open(photoFilePath(slot), "r");
+  File f = LittleFS.open(photoFilePath(scr, slot), "r");
   if (!f || f.size() == 0) { if (f) f.close(); reply(404, "text/plain", "Not found"); return; }
-  sendCORS();
-  server.streamFile(f, "image/jpeg");
-  f.close();
+  sendCORS(); server.streamFile(f, "image/jpeg"); f.close();
+}
+
+void handleSavePet() {
+  // Body: slot|NAME|partner|vCount|tCount|palHex16(64)|vertsHex(v*8)|trisHex(t*8)
+  String b = server.arg("plain");
+  int p[7], cur = 0;
+  for (int k = 0; k < 7; k++) { p[k] = b.indexOf('|', cur); if (p[k] < 0) { reply(400, "text/plain", "ERR"); return; } cur = p[k] + 1; }
+  int slot = constrain(b.substring(0, p[0]).toInt(), 0, MAX_CUSTOM_PETS - 1);
+  String nm = b.substring(p[0] + 1, p[1]);
+  uint8_t ptr = constrain(b.substring(p[1] + 1, p[2]).toInt(), 0, 255);
+  int vc = constrain(b.substring(p[2] + 1, p[3]).toInt(), 3, MAX_PET_VERTS);
+  int tc = constrain(b.substring(p[3] + 1, p[4]).toInt(), 1, MAX_PET_TRIS);
+  String palHex = b.substring(p[4] + 1, p[5]);
+  String vHex   = b.substring(p[5] + 1, p[6]);
+  String tHex   = b.substring(p[6] + 1);
+  if ((int)palHex.length() < 64 || (int)vHex.length() < vc * 8 || (int)tHex.length() < tc * 8) { reply(400, "text/plain", "ERR"); return; }
+
+  PetMesh* m = (PetMesh*)malloc(sizeof(PetMesh));
+  if (!m) { reply(500, "text/plain", "NOMEM"); return; }
+  memset(m, 0, sizeof(PetMesh));
+  nm.toCharArray(m->name, 13);
+  m->vCount = vc; m->tCount = tc;
+  for (int i = 0; i < 16; i++) { char tmp[5] = {palHex[i*4], palHex[i*4+1], palHex[i*4+2], palHex[i*4+3], 0}; m->palette[i] = (uint16_t)strtoul(tmp, NULL, 16); }
+  auto hexB = [](const String& s, int pos) -> uint8_t { char t[3] = {s[pos], s[pos+1], 0}; return (uint8_t)strtoul(t, NULL, 16); };
+  for (int i = 0; i < vc; i++) {
+    m->verts[i].x = (int8_t)hexB(vHex, i * 8);
+    m->verts[i].y = (int8_t)hexB(vHex, i * 8 + 2);
+    m->verts[i].z = (int8_t)hexB(vHex, i * 8 + 4);
+    m->verts[i].part = hexB(vHex, i * 8 + 6);
+  }
+  for (int i = 0; i < tc; i++) {
+    m->tris[i].a = hexB(tHex, i * 8);
+    m->tris[i].b = hexB(tHex, i * 8 + 2);
+    m->tris[i].c = hexB(tHex, i * 8 + 4);
+    m->tris[i].pal = hexB(tHex, i * 8 + 6);
+  }
+  File f = LittleFS.open(petFilePath(slot), "w");
+  if (f) { f.write((uint8_t*)m, sizeof(PetMesh)); f.close(); }
+  free(m);
+
+  nm.toCharArray(petIdx.items[slot].name, 13);
+  petIdx.items[slot].valid = 1; petIdx.items[slot].partner = ptr;
+  savePetIdxFS();
+  loadedPetId = -1;
+  needsFullRedraw = true; flushDraw(); playSound(2);
+  reply(200, "text/plain", "OK");
+}
+
+void handleDelPet() {
+  int slot = constrain(server.arg("val").toInt(), 0, MAX_CUSTOM_PETS - 1);
+  petIdx.items[slot].valid = 0; petIdx.items[slot].name[0] = 0;
+  LittleFS.remove(petFilePath(slot));
+  for (int o = 0; o < 3; o++) if (layout.upper[o] == 30 + slot) layout.upper[o] = 0;
+  savePetIdxFS(); saveLayoutFS(); loadedPetId = -1; needsFullRedraw = true; flushDraw();
+  reply(200, "text/plain", "OK");
+}
+
+void handleGetPet() {
+  int id = server.arg("val").toInt();
+  PetMesh* m = (PetMesh*)malloc(sizeof(PetMesh));
+  if (!m) { reply(500, "text/plain", "NOMEM"); return; }
+  bool ok = false;
+  if (id >= 27 && id <= 29) {
+    PetMesh* prev = activePetMesh; activePetMesh = m; buildBuiltinPet(id); activePetMesh = prev; ok = true;
+  } else if (id >= 30 && id < 30 + MAX_CUSTOM_PETS) {
+    File f = LittleFS.open(petFilePath(id - 30), "r");
+    if (f && f.size() == sizeof(PetMesh)) { f.read((uint8_t*)m, sizeof(PetMesh)); f.close(); ok = true; }
+    else if (f) f.close();
+  }
+  if (!ok) { free(m); reply(404, "text/plain", "Not found"); return; }
+  String j = "{\"name\":\"" + String(m->name) + "\",\"pal\":[";
+  for (int i = 0; i < 16; i++) { if (i > 0) j += ","; j += String(m->palette[i]); }
+  j += "],\"verts\":[";
+  for (int i = 0; i < m->vCount; i++) { if (i > 0) j += ","; j += "[" + String(m->verts[i].x) + "," + String(m->verts[i].y) + "," + String(m->verts[i].z) + "," + String(m->verts[i].part) + "]"; }
+  j += "],\"tris\":[";
+  for (int i = 0; i < m->tCount; i++) { if (i > 0) j += ","; j += "[" + String(m->tris[i].a) + "," + String(m->tris[i].b) + "," + String(m->tris[i].c) + "," + String(m->tris[i].pal) + "]"; }
+  j += "]}";
+  free(m);
+  reply(200, "application/json", j);
 }
 
 void parseStepsString(const String& str, int slotIdx, bool isPreview) {
@@ -1828,11 +2113,7 @@ void parseVibeString(const String& str, int slotIdx, bool isPreview) {
     int semi = str.indexOf(';', pos); if (semi < 0) semi = str.length();
     String tok = str.substring(pos, semi); pos = semi + 1;
     int c1 = tok.indexOf(',');
-    if (c1 > 0) {
-      dst.steps[dst.count].pwr = constrain(tok.substring(0, c1).toInt(), 0, 255);
-      dst.steps[dst.count].ms  = constrain(tok.substring(c1 + 1).toInt(), 1, 2000);
-      dst.count++;
-    }
+    if (c1 > 0) { dst.steps[dst.count].pwr = constrain(tok.substring(0, c1).toInt(), 0, 255); dst.steps[dst.count].ms = constrain(tok.substring(c1 + 1).toInt(), 1, 2000); dst.count++; }
   }
 }
 
@@ -1842,12 +2123,12 @@ void handleTestVibe() { parseVibeString(server.arg("plain"), -1, true); triggerV
 void handleSaveVibe() { String b = server.arg("plain"); int p1 = b.indexOf('|'), p2 = b.indexOf('|', p1 + 1); if (p1 >= 0 && p2 > p1) { int slot = constrain(b.substring(0, p1).toInt(), 0, 3); b.substring(p1 + 1, p2).toCharArray(vibeStore.slots[slot].name, 15); parseVibeString(b.substring(p2 + 1), slot, false); saveVibeFS(); triggerVibe(slot, false, slot + 1, false); } reply(200, "text/plain", "OK"); }
 
 void handleSaveWav() {
+  if (!wavBuf) { reply(500, "text/plain", "NO MEM"); return; }
   String b = server.arg("plain"); int p1 = b.indexOf('|'), p2 = b.indexOf('|', p1 + 1);
   if (p1 >= 0 && p2 > p1) {
     int slot = constrain(b.substring(0, p1).toInt(), 0, 3);
     b.substring(p1 + 1, p2).toCharArray(sfxStore.slots[slot].name, 15);
-    String hex = b.substring(p2 + 1);
-    uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)MAX_WAV_BYTES);
+    String hex = b.substring(p2 + 1); uint32_t len = min((uint32_t)(hex.length() / 2), (uint32_t)MAX_WAV_BYTES);
     stopAllAudio();
     for (uint32_t i = 0; i < len; i++) { char tmp[3] = { hex[i * 2], hex[i * 2 + 1], 0 }; wavBuf[i] = (uint8_t)strtoul(tmp, NULL, 16); }
     File f = LittleFS.open(wavFilePath(slot), "w"); if (f) { f.write(wavBuf, len); f.close(); }
@@ -1910,11 +2191,17 @@ void handleDelCode() {
 
 void handleGetAnim() {
   int idx = server.arg("val").toInt(); if (idx < 0 || idx >= animIdx.count) { reply(404, "text/plain", "Not found"); return; }
-  loadAnimSlotFS(idx); AnimMeta& m = animIdx.items[idx];
+  uint16_t* tmpBuf = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  if (!tmpBuf) { reply(500, "text/plain", "NOMEM"); return; }
+  int dummySlot = -1;
+  if (!loadAnimSlotInto(idx, tmpBuf, dummySlot)) { free(tmpBuf); reply(404, "text/plain", "ERR"); return; }
+  AnimMeta& m = animIdx.items[idx];
   String json = "{\"name\":\"" + String(m.name) + "\",\"tgt\":" + String(m.target) + ",\"len\":" + String(m.len) + ",\"fps\":" + String(m.fps) + ",\"partner\":" + String(m.partner) + ",\"hex\":\"";
   json.reserve(m.len * 576 * 4 + 90); const char hm[] = "0123456789abcdef";
-  for (int f = 0; f < m.len; f++) for (int i = 0; i < 576; i++) { uint16_t c = animBuf[f][i]; json += hm[(c>>12)&15]; json += hm[(c>>8)&15]; json += hm[(c>>4)&15]; json += hm[c&15]; }
-  json += "\"}"; reply(200, "application/json", json);
+  for (int f = 0; f < m.len; f++) for (int i = 0; i < 576; i++) { uint16_t c = tmpBuf[f * 576 + i]; json += hm[(c>>12)&15]; json += hm[(c>>8)&15]; json += hm[(c>>4)&15]; json += hm[c&15]; }
+  json += "\"}";
+  free(tmpBuf);
+  reply(200, "application/json", json);
 }
 
 void handleSaveAnim() {
@@ -1927,28 +2214,36 @@ void handleSaveAnim() {
     uint8_t newFps = constrain(b.substring(p4 + 1, p5).toInt(), 1, 10);
     animIdx.items[slot].partner = constrain(b.substring(p5 + 1, p6).toInt(), 0, 255);
     String hex = b.substring(p6 + 1);
-    if ((int)hex.length() >= newLen * 576 * 4) {
-      memset(animBuf, 0, sizeof(animBuf));
-      for (int f = 0; f < newLen; f++) for (int i = 0; i < 576; i++) { char tmp[5] = { hex[(f*576+i)*4], hex[(f*576+i)*4+1], hex[(f*576+i)*4+2], hex[(f*576+i)*4+3], 0 }; animBuf[f][i] = (uint16_t)strtoul(tmp, NULL, 16); }
+    uint16_t* tmpBuf = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+    if (tmpBuf && (int)hex.length() >= newLen * 576 * 4) {
+      memset(tmpBuf, 0, MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+      for (int f = 0; f < newLen; f++) for (int i = 0; i < 576; i++) { char tmp[5] = { hex[(f*576+i)*4], hex[(f*576+i)*4+1], hex[(f*576+i)*4+2], hex[(f*576+i)*4+3], 0 }; tmpBuf[f * 576 + i] = (uint16_t)strtoul(tmp, NULL, 16); }
       animIdx.items[slot].len = newLen; animIdx.items[slot].fps = newFps;
-      saveAnimSlotFS(slot); saveAnimIdxFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); flushDraw();
+      saveAnimSlotFS(slot, tmpBuf);
+      free(tmpBuf);
+      loadedAnimSlotU = -1; loadedAnimSlotL = -1;
+      saveAnimIdxFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; playSound(2); flushDraw();
       reply(200, "text/plain", String(slot)); return;
     }
+    if (tmpBuf) free(tmpBuf);
   }
   reply(400, "text/plain", "ERR");
 }
 
 void handleDelAnim() {
   int idx = server.arg("val").toInt();
-  if (idx >= 0 && idx < animIdx.count && animIdx.count > 1) {
-    for (int i = idx; i < animIdx.count - 1; i++) { animIdx.items[i] = animIdx.items[i + 1]; if (loadAnimSlotFS(i + 1)) saveAnimSlotFS(i); }
+  uint16_t* tmpBuf = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  if (tmpBuf && idx >= 0 && idx < animIdx.count && animIdx.count > 1) {
+    for (int i = idx; i < animIdx.count - 1; i++) { animIdx.items[i] = animIdx.items[i + 1]; int ds = -1; if (loadAnimSlotInto(i + 1, tmpBuf, ds)) saveAnimSlotFS(i, tmpBuf); }
     animIdx.count--; LittleFS.remove(animFilePath(animIdx.count));
     for (int o = 0; o < 3; o++) {
       if (layout.lower[o] == 8 + idx) layout.lower[o] = 0; else if (layout.lower[o] > 8 + idx && layout.lower[o] < 14) layout.lower[o]--;
       if (layout.upper[o] == 18 + idx) layout.upper[o] = 0; else if (layout.upper[o] > 18 + idx && layout.upper[o] < 24) layout.upper[o]--;
     }
-    loadedAnimSlot = -1; loadAnimSlotFS(0); saveAnimIdxFS(); saveLayoutFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
+    loadedAnimSlotU = -1; loadedAnimSlotL = -1;
+    saveAnimIdxFS(); saveLayoutFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true; flushDraw();
   }
+  if (tmpBuf) free(tmpBuf);
   reply(200, "text/plain", "OK");
 }
 
@@ -1961,6 +2256,13 @@ void handleCmd() {
   else if (a == "testsfx") playSound(constrain(server.arg("val").toInt(), 0, 3) + 1);
   else if (a == "testvibe") triggerVibe(constrain(server.arg("val").toInt(), 0, 3), false, 3, false);
   else if (a == "vibetoggle") { vibeEnabled = !vibeEnabled; saveVibeFS(); }
+  else if (a == "vibeautolink") { vibeAutoSync = !vibeAutoSync; saveVibeFS(); }
+  else if (a == "syncvibeslot") {
+    int s = constrain(server.arg("val").toInt(), 0, 3);
+    buildVibeFromAudioSlot(s, vibeStore.slots[s]);
+    saveVibeFS();
+    triggerVibe(s, false, s + 1, false);
+  }
   else if (a == "vibestr") { masterVibe = constrain(server.arg("val").toInt(), 0, 100); saveVibeFS(); triggerVibe(0, false, 1, true); }
   else if (a == "calmode") {
     calPattern = constrain(server.arg("val").toInt(), 0, 9);
@@ -1968,28 +2270,38 @@ void handleCmd() {
     needsFullRedraw = true; lowerNeedsFullRedraw = true;
   } else if (a == "calreset") {
     int s = constrain(server.arg("scr").toInt(), 0, 1);
-    calStore.scr[s] = {(uint8_t)(s == 0 ? 1 : 0), 0, 255, 0, 100, 100, 100, 100, 0, 100};
-    rebuildCalLut(s); applyHwPanelCal(s); saveCalFS();
-    needsFullRedraw = true; lowerNeedsFullRedraw = true;
+    calStore.scr[s] = {(uint8_t)(s == 0 ? 1 : 0), 0, 255, 0, 100, 100, 100, 100, 0, 100, 0, 0, 0};
+    rebuildCalLut(s); applyHwPanelCal(s);
+    if (s == 1) { tft2.setGeom(0); setOrientation(currentOri); }
+    saveCalFS(); needsFullRedraw = true; lowerNeedsFullRedraw = true;
   } else if (a == "orient") { int m = server.arg("val").toInt(); setOrientation(m); currentTiltAngle = (m == 1) ? -90 : (m == 2 ? 90 : 0); }
   else if (a == "setpair") {
     int ori = constrain(server.arg("ori").toInt(), 0, 2);
-    layout.upper[ori] = constrain(server.arg("u").toInt(), 0, 26);
-    layout.lower[ori] = constrain(server.arg("l").toInt(), 0, 17);
-    saveLayoutFS(); if (ori == currentOri) { needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
+    layout.upper[ori] = constrain(server.arg("u").toInt(), 0, 32);
+    layout.lower[ori] = constrain(server.arg("l").toInt(), 0, 21);
+    saveLayoutFS();
+    if (ori == currentOri) {
+      if (layout.upper[ori] >= 27) ensurePetLoaded(layout.upper[ori]);
+      needsFullRedraw = true; lowerNeedsFullRedraw = true;
+    }
+    playSound(2);
   } else if (a == "setslot") {
     String scr = server.arg("scr"); int ori = constrain(server.arg("ori").toInt(), 0, 2), pill = server.arg("pill").toInt();
     if (scr == "u") {
-      layout.upper[ori] = constrain(pill, 0, 26);
+      layout.upper[ori] = constrain(pill, 0, 32);
       if (pill >= 14 && pill < 18 && uCodeMeta.partners[pill - 14] != 255) layout.lower[ori] = uCodeMeta.partners[pill - 14];
       else if (pill >= 18 && pill < 24 && (pill - 18) < animIdx.count && animIdx.items[pill - 18].partner != 255) layout.lower[ori] = animIdx.items[pill - 18].partner;
       else if (pill >= 24 && pill < 27 && photoIdx.items[pill - 24].partner != 255) layout.lower[ori] = photoIdx.items[pill - 24].partner;
-      if (ori == currentOri && pill >= 18 && pill < 24) loadAnimSlotFS(pill - 18);
+      else if (pill >= 27 && pill <= 29) layout.lower[ori] = 21; // Default auto-pair with Pet Mini Dots
+      else if (pill >= 30 && pill <= 32) layout.lower[ori] = (petIdx.items[pill - 30].partner != 255) ? petIdx.items[pill - 30].partner : 21;
+      if (ori == currentOri && pill >= 18 && pill < 24) loadAnimSlotInto(pill - 18, animBufU, loadedAnimSlotU);
+      if (ori == currentOri && pill >= 27) ensurePetLoaded(pill);
     } else if (scr == "l") {
-      layout.lower[ori] = constrain(pill, 0, 17);
+      layout.lower[ori] = constrain(pill, 0, 21);
       if (pill >= 8 && pill < 14 && (pill - 8) < animIdx.count && animIdx.items[pill - 8].partner != 255) layout.upper[ori] = animIdx.items[pill - 8].partner;
       else if (pill >= 14 && pill < 18 && lCodeMeta.partners[pill - 14] != 255) layout.upper[ori] = lCodeMeta.partners[pill - 14];
-      if (ori == currentOri && pill >= 8 && pill < 14) loadAnimSlotFS(pill - 8);
+      else if (pill >= 18 && pill < 21 && lPhotoIdx.items[pill - 18].partner != 255) layout.upper[ori] = lPhotoIdx.items[pill - 18].partner;
+      if (ori == currentOri && pill >= 8 && pill < 14) loadAnimSlotInto(pill - 8, animBufL, loadedAnimSlotL);
     }
     saveLayoutFS(); if (ori == currentOri) { needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
   } else if (a == "mute") isMuted = !isMuted;
@@ -2008,9 +2320,10 @@ void handleStatus() {
   j += "\"uLay\":[" + String(layout.upper[0]) + "," + String(layout.upper[1]) + "," + String(layout.upper[2]) + "],";
   j += "\"lLay\":[" + String(layout.lower[0]) + "," + String(layout.lower[1]) + "," + String(layout.lower[2]) + "],";
   j += "\"on\":" + String(screenOn ? "true" : "false") + ",\"muted\":" + String(isMuted ? "true" : "false") + ",\"vol\":" + String(masterVol) + ",";
-  j += "\"vibeOn\":" + String(vibeEnabled ? "true" : "false") + ",\"vibeStr\":" + String(masterVibe) + ",\"auto\":" + String(autoBrightness ? "true" : "false") + ",";
+  j += "\"vibeOn\":" + String(vibeEnabled ? "true" : "false") + ",\"vibeStr\":" + String(masterVibe) + ",\"vibeAuto\":" + String(vibeAutoSync ? "true" : "false") + ",\"auto\":" + String(autoBrightness ? "true" : "false") + ",";
   j += "\"bright\":" + String(pct) + ",\"ldr\":" + String((int)smoothedLDR) + ",";
   j += "\"calPat\":" + String(calPattern) + ",\"calTgt\":" + String(calTarget) + ",";
+  j += "\"petX\":" + String((int)petX) + ",\"petY\":" + String((int)petY) + ",\"petYaw\":" + String(petYaw, 2) + ",\"petSleep\":" + String(petSleeping ? "true" : "false") + ",\"petHappy\":" + String(petHappyT, 2) + ",";
   j += "\"hh\":" + String(clockHour) + ",\"mm\":" + String(clockMin) + ",\"ss\":" + String(clockSec) + ",\"dow\":" + String(clockDow) + ",\"date\":" + String(clockDate) + ",";
   j += "\"pomoMin\":" + String(pomoSetMinutes) + ",\"pomoBreakMin\":" + String(pomoBreakMinutes) + ",\"pomoBreak\":" + String(pomoIsBreak ? "true" : "false") + ",\"pomoSec\":" + String(pomoSecondsLeft) + ",\"pomoRun\":" + String(pomoRunning ? "true" : "false") + ",";
   j += "\"swSec\":" + String(swSeconds) + ",\"swRun\":" + String(swRunning ? "true" : "false") + ",";
@@ -2032,6 +2345,12 @@ void setup() {
   char idBuf[8]; sprintf(idBuf, "%06X", (uint32_t)(mac & 0xFFFFFF));
   devId = String(idBuf);
 
+  wavBuf        = (uint8_t*)malloc(MAX_WAV_BYTES);
+  lowerBuf      = (uint16_t*)heap_caps_malloc(128 * 80 * sizeof(uint16_t), MALLOC_CAP_DMA);
+  animBufU      = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  animBufL      = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  activePetMesh = (PetMesh*)malloc(sizeof(PetMesh));
+
   if (LittleFS.begin(true)) loadFromFS(); else seedDefaults();
 
   pinMode(ENC_A, INPUT_PULLUP); pinMode(ENC_B, INPUT_PULLUP); pinMode(BTN_PIN, INPUT_PULLUP);
@@ -2051,6 +2370,7 @@ void setup() {
 
   tft.init();
   tft2.init();
+  tft2.setGeom(calStore.scr[1].geom);
   applyHwPanelCal(0);
   applyHwPanelCal(1);
 
@@ -2086,6 +2406,7 @@ void setup() {
   server.on("/cmd", handleCmd); server.on("/status", handleStatus); server.on("/get_studio", handleGetStudio);
   server.on("/set_cal", HTTP_POST, handleSetCal); server.on("/save_cal_img", HTTP_POST, handleSaveCalImg);
   server.on("/save_photo", HTTP_POST, handleSavePhoto); server.on("/del_photo", handleDelPhoto); server.on("/get_photo", handleGetPhoto);
+  server.on("/save_pet", HTTP_POST, handleSavePet); server.on("/del_pet", handleDelPet); server.on("/get_pet", handleGetPet);
   server.on("/test_sfx", HTTP_POST, handleTestSfx); server.on("/save_sfx", HTTP_POST, handleSaveSfx);
   server.on("/test_vibe", HTTP_POST, handleTestVibe); server.on("/save_vibe", HTTP_POST, handleSaveVibe);
   server.on("/save_wav", HTTP_POST, handleSaveWav);
@@ -2164,13 +2485,24 @@ void loop() {
   if (volOsdActive && millis() >= volOsdUntil) { volOsdActive = false; drawUpperUI(); }
 
   uint8_t up = activeUpperPill();
+  uint8_t lp = activeLowerPill();
+
+  // Live 3D PS1 Pet Frame Tick (~30 FPS)
+  if (screenOn && calPattern == 0 && !volOsdActive && up >= 27 && up <= 32) {
+    unsigned long prevT = lastPetFrameMs;
+    updatePetPhysics();
+    if (lastPetFrameMs != prevT) {
+      drawUpperUI();
+      if (lp == 21) drawLowerUI();
+    }
+  }
+
   if (screenOn && calPattern == 0 && !volOsdActive && up >= 18 && up < 24 && (up - 18) < animIdx.count && upAnimPlaying) {
     int ai = up - 18; unsigned long iv = 1000 / max(1, (int)animIdx.items[ai].fps);
     if (millis() - lastUpAnimTick >= iv) { lastUpAnimTick = millis(); upAnimFrame = (upAnimFrame + 1) % max(1, (int)animIdx.items[ai].len); drawUpperUI(); }
   }
 
-  uint8_t lp = activeLowerPill();
-  if (screenOn && calPattern == 0 && lp >= 6) {
+  if (screenOn && calPattern == 0 && (lp >= 6 && lp != 21)) {
     int fps = (lp >= 8 && lp < 14 && (lp - 8) < animIdx.count) ? max(1, (int)animIdx.items[lp - 8].fps) : 4;
     if (millis() - lastLoAnimTick >= (unsigned long)(1000 / fps)) { lastLoAnimTick = millis(); loAnimFrame++; drawLowerUI(); }
   }

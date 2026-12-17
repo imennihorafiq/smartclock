@@ -31,7 +31,7 @@
 
     #appView { display:none; width:100%; max-width:1160px; flex-direction:column; align-items:center; }
     .topbar { width:100%; max-width:1080px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:8px 12px; margin-bottom:10px; }
-    .tabs { display:flex; gap:6px; margin-bottom:12px; width:100%; max-width:920px; flex-wrap:wrap; }
+    .tabs { display:flex; gap:6px; margin-bottom:12px; width:100%; max-width:960px; flex-wrap:wrap; }
     .tab-btn { flex:1; min-width:110px; padding:9px 6px; border-radius:10px; border:1px solid var(--border); background:var(--panel); color:var(--muted); font-weight:700; font-size:12px; cursor:pointer; }
     .tab-btn.active { background:var(--accent); color:#000; border-color:#fbbf24; }
     .view { display:none; width:100%; max-width:1160px; }
@@ -84,6 +84,7 @@
     .pill.upper { background:rgba(245,158,11,0.16); border-color:#f59e0b; color:#fde68a; }
     .pill.codeu { background:rgba(168,85,247,0.18); border-color:#a855f7; color:#e9d5ff; }
     .pill.photou{ background:rgba(244,63,94,0.18); border-color:#f43f5e; color:#fecdd3; }
+    .pill.petu  { background:rgba(250,204,21,0.18); border-color:#eab308; color:#fef08a; }
     .pill.lower { background:rgba(6,182,212,0.16); border-color:#06b6d4; color:#a5f3fc; }
     .pill.codel { background:rgba(20,184,166,0.18); border-color:#14b8a6; color:#99f6e4; }
     .pill.pairp { background:rgba(34,197,94,0.16); border-color:#22c55e; color:#bbf7d0; }
@@ -182,7 +183,7 @@
       <button class="tab-btn" onclick="showTab(1)">2. Marketplaces &amp; Visuals</button>
       <button class="tab-btn" onclick="showTab(2)">3. Sound &amp; WAV Studio</button>
       <button class="tab-btn" onclick="showTab(3)">4. Haptics Studio</button>
-      <button class="tab-btn" onclick="showTab(4)">5. Screen Calibration</button>
+      <button class="tab-btn" style="border-color:#0284c7;color:#7dd3fc;" onclick="showTab(4)">&#9881; 5. Calibration</button>
     </div>
 
     <!-- TAB 1 -->
@@ -191,7 +192,7 @@
         <div class="clock-body" id="clockBody">
           <div class="top-bezel smoked" id="topBezel"><canvas id="topCanvas" width="240" height="240"></canvas></div>
           <div class="bottom-bezel diffused" id="bottomBezel"><canvas id="matrixCanvas" width="180" height="320"></canvas></div>
-          <div class="wheel-hit-zone" id="wheelZone" title="Scroll / Drag to turn, Click to confirm, Hold 1.5s to reset/sleep, Hold+Scroll (or Shift+Wheel) = Vol"></div>
+          <div class="wheel-hit-zone" id="wheelZone" title="Scroll / Drag to turn, Click to confirm, Hold 1.5s to sleep/reset, Hold+Scroll (or Shift+Wheel) = Vol"></div>
         </div>
         <div class="hint" style="margin-top:14px;text-align:center;">Scroll / Drag side &bull; Click &bull; Hold 1.5s &bull; Hold+Scroll (or Shift+Wheel) = Vol</div>
       </div>
@@ -200,7 +201,7 @@
         <div class="card">
           <div class="card-title"><span>Orientation Layout (Drag Pairs or Pills)</span><span id="stateBadge" style="color:#38bdf8;">UPRIGHT (0°)</span></div>
           <div class="layout-grid">
-            <div class="lg-hdr">Position</div><div class="lg-hdr" style="color:#fbbf24;">Upper (240×240)</div><div class="lg-hdr" style="color:#22d3ee;">Lower (18×32)</div>
+            <div class="lg-hdr">Position</div><div class="lg-hdr" style="color:#fbbf24;">Upper (240×240)</div><div class="lg-hdr" style="color:#22d3ee;">Lower (128×160)</div>
             <div class="lg-row-lbl pair-drop" data-ori="1" id="ori1" onclick="onRowClick(1)">Left Side<br><small>-90°</small></div>
             <div class="drop-slot" id="slot_u_1" data-ori="1" data-scr="u"></div><div class="drop-slot" id="slot_l_1" data-ori="1" data-scr="l"></div>
             <div class="lg-row-lbl pair-drop active" data-ori="0" id="ori0" onclick="onRowClick(0)">Upright<br><small>0°</small></div>
@@ -251,11 +252,12 @@
             <span style="font-size:11px;color:#94a3b8;white-space:nowrap;">Vol: <strong id="volTxt">80%</strong></span>
             <input type="range" id="volSlider" min="0" max="100" step="5" value="80" oninput="onVolumeInput(this.value)">
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
             <button style="flex:0;" id="vibeBtn" class="active" onclick="toggleVibe()">Vibe: ON</button>
             <span style="font-size:11px;color:#94a3b8;white-space:nowrap;">Strength: <strong id="vibeTxt">100%</strong></span>
             <input type="range" id="vibeSlider" min="0" max="100" step="10" value="100" oninput="onVibeStrInput(this.value)">
           </div>
+          <button style="width:100%;background:#0c4a6e;border-color:#0284c7;color:#e0f2fe;" onclick="showTab(4)">&#9881; Open Screen Color &amp; Alignment Calibration</button>
           <div class="hint" id="ldrHint">LDR Raw: -- | Hold Button + Spin Wheel for Volume</div>
         </div>
       </div>
@@ -265,7 +267,7 @@
     <div class="view" id="view1">
       <div class="col">
         <div class="card" style="border-color:#15803d;">
-          <div class="card-title"><span style="color:#4ade80;">Paired Apps Marketplace</span></div>
+          <div class="card-title"><span style="color:#4ade80;">Paired Apps &amp; Pet Suites</span></div>
           <div class="pill-tray" id="mktPairTray" style="margin-bottom:8px;"></div>
           <div style="background:#0d131a;padding:8px;border-radius:9px;border:1px solid #243242;">
             <div style="font-size:11px;margin-bottom:5px;">Selected: <strong id="selPairName" style="color:#4ade80;">Pomodoro Pair</strong></div>
@@ -273,7 +275,7 @@
           </div>
         </div>
         <div class="card" style="border-color:#92400e;">
-          <div class="card-title"><span style="color:#fbbf24;">Upper Screen Marketplace</span></div>
+          <div class="card-title"><span style="color:#fbbf24;">Upper Screen Marketplace (Faces, Pets &amp; Art)</span></div>
           <div class="pill-tray" id="mktUpperTray" style="margin-bottom:8px;"></div>
           <div style="background:#0d131a;padding:8px;border-radius:9px;border:1px solid #243242;">
             <div style="font-size:11px;margin-bottom:5px;">Selected: <strong id="selUpperName" style="color:#fbbf24;">Companion Clock</strong></div>
@@ -281,7 +283,7 @@
           </div>
         </div>
         <div class="card" style="border-color:#155e75;">
-          <div class="card-title"><span style="color:#22d3ee;">Lower Screen Marketplace</span></div>
+          <div class="card-title"><span style="color:#22d3ee;">Lower Screen Marketplace (Digits, Photos &amp; Mini Pet)</span></div>
           <div class="pill-tray" id="mktLowerTray" style="margin-bottom:8px;"></div>
           <div style="background:#0d131a;padding:8px;border-radius:9px;border:1px solid #243242;">
             <div style="font-size:11px;margin-bottom:5px;">Selected: <strong id="selLowerName" style="color:#22d3ee;">COFFEE</strong></div>
@@ -303,16 +305,18 @@
 
       <div class="col">
         <div class="card" style="border-color:#7e22ce;">
-          <div class="card-title"><span>Creator Studio &mdash; Screen, Mode &amp; Partner</span></div>
-          <div class="btn-row" style="margin-bottom:6px;"><button id="tgtScrU" onclick="setStudioTarget('u')">Upper (24×24 / 240×240)</button><button id="tgtScrL" class="active" onclick="setStudioTarget('l')">Lower (18×32)</button></div>
+          <div class="card-title"><span>Creator Studio &mdash; Target Screen, Mode &amp; Partner</span></div>
+          <div class="btn-row" style="margin-bottom:6px;"><button id="tgtScrU" onclick="setStudioTarget('u')">Upper (24×24 / 240×240 / 3D)</button><button id="tgtScrL" class="active" onclick="setStudioTarget('l')">Lower (18×32 / 128×160)</button></div>
           <div class="btn-row" style="margin-bottom:6px;">
             <button id="modeAnimBtn" class="active" onclick="setStudioMode('anim')">Pixel Animator</button>
-            <button id="modeCodeBtn" onclick="setStudioMode('code')">Write / Paste Code</button>
-            <button id="modePhotoBtn" onclick="setStudioMode('photo')">240×240 Photo/Art</button>
+            <button id="modeCodeBtn" onclick="setStudioMode('code')">SmartScript</button>
+            <button id="modePhotoBtn" onclick="setStudioMode('photo')">Photo/Art</button>
+            <button id="modePetBtn" onclick="setStudioMode('pet')">PS1 3D Pet</button>
           </div>
           <select id="partnerSelect" style="margin-bottom:0;"></select>
         </div>
 
+        <!-- PIXEL ANIMATOR -->
         <div class="card" id="animStudioCard">
           <div class="card-title"><span id="animStudioTitle">18×32 Lower RGB Animator</span><span id="animMsg" style="color:#22c55e;">Ready</span></div>
           <div class="piskel-wrap">
@@ -349,6 +353,7 @@
           </div>
         </div>
 
+        <!-- SMARTSCRIPT -->
         <div class="card" id="codeStudioCard" style="display:none;">
           <div class="card-title"><span id="codeStudioTitle">SmartScript Editor</span><span id="codeMsg" style="color:#22c55e;">SmartScript</span></div>
           <div class="btn-row" id="tplRow" style="margin-bottom:6px;"></div>
@@ -357,25 +362,55 @@
           <div id="codePillList" style="margin-top:8px;"></div>
         </div>
 
+        <!-- PHOTO / ART UPLOADER (UPPER 240x240 & LOWER 128x160) -->
         <div class="card" id="photoStudioCard" style="display:none;border-color:#e11d48;">
-          <div class="card-title"><span style="color:#fda4af;">240×240 Upper Crisp Photo / Dithered Art</span><span id="photoMsg" style="color:#22c55e;">Ready</span></div>
+          <div class="card-title"><span id="photoStudioTitle" style="color:#fda4af;">Photo / Dithered Art (Upper 240×240 / Lower 128×160)</span><span id="photoMsg" style="color:#22c55e;">Ready</span></div>
           <div class="row" style="align-items:flex-start;gap:12px;">
-            <canvas id="photoPrepCanvas" width="240" height="240" style="width:140px;height:140px;border-radius:50%;border:2px solid #334155;background:#000;"></canvas>
+            <canvas id="photoPrepCanvas" width="240" height="240" style="width:136px;height:136px;border-radius:16px;border:2px solid #334155;background:#000;"></canvas>
             <div style="flex:1;min-width:160px;">
               <input type="file" id="photoFileIn" accept="image/*" style="display:none" onchange="loadPhotoPrep(this)">
               <button style="width:100%;background:#312e81;border-color:#6366f1;margin-bottom:6px;" onclick="document.getElementById('photoFileIn').click()">Choose Image (PNG/JPG/GIF)</button>
               <div class="row" style="margin-bottom:6px;font-size:11px;">
                 <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="chkDither" checked onchange="renderPhotoPrep()"> 565 Dither</label>
-                <label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="chkRoundMask" checked onchange="renderPhotoPrep()"> Round Feather</label>
+                <label style="display:flex;align-items:center;gap:4px;cursor:pointer;" id="lblRoundMask"><input type="checkbox" id="chkRoundMask" checked onchange="renderPhotoPrep()"> Round Feather</label>
               </div>
               <div class="row" style="gap:5px;">
                 <select id="photoSlotSel" style="flex:0.8;margin:0;"><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option></select>
                 <input type="text" id="photoNameIn" maxlength="12" value="ARTWORK" style="flex:1;margin:0;">
               </div>
-              <button class="save" style="width:100%;margin-top:6px;" onclick="savePhotoToDevice()">Save Upper Photo Pill</button>
+              <button class="save" style="width:100%;margin-top:6px;" onclick="savePhotoToDevice()">Save Photo Pill</button>
             </div>
           </div>
           <div id="savedPhotoList" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- PS1 3D CHARACTER STUDIO -->
+        <div class="card" id="petStudioCard" style="display:none;border-color:#eab308;">
+          <div class="card-title"><span style="color:#fde047;">PS1 Low-Poly 3D Character Studio (.OBJ Importer)</span><span id="petMsg" style="color:#22c55e;">&le; 150v / 220t</span></div>
+          <div class="row" style="align-items:flex-start;gap:12px;">
+            <canvas id="petPreviewCanvas" width="240" height="240" style="width:140px;height:140px;border-radius:50%;border:2px solid #334155;background:#000;"></canvas>
+            <div style="flex:1;min-width:165px;">
+              <input type="file" id="objFileIn" accept=".obj" style="display:none" onchange="importObjPet(this)">
+              <button style="width:100%;background:#312e81;border-color:#6366f1;margin-bottom:6px;" onclick="document.getElementById('objFileIn').click()">Import Low-Poly .OBJ File</button>
+              <div class="row" style="gap:4px;margin-bottom:6px;">
+                <button onclick="loadPetTemplateIntoEditor(27)">Tpl: Cat</button>
+                <button onclick="loadPetTemplateIntoEditor(28)">Tpl: Robo</button>
+                <button onclick="loadPetTemplateIntoEditor(29)">Tpl: Gem</button>
+              </div>
+              <div class="row" style="gap:6px;margin-bottom:6px;font-size:11px;align-items:center;">
+                <span>Body:</span><input type="color" id="petBodyCol" value="#f59e0b" oninput="recolorCustomPet()">
+                <span>Head:</span><input type="color" id="petHeadCol" value="#ffffff" oninput="recolorCustomPet()">
+                <span>Tail:</span><input type="color" id="petTailCol" value="#f472b6" oninput="recolorCustomPet()">
+              </div>
+              <div class="row" style="gap:5px;">
+                <select id="petSlotSel" style="flex:0.8;margin:0;"><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option></select>
+                <input type="text" id="petNameIn" maxlength="12" value="MY PET" style="flex:1;margin:0;">
+              </div>
+              <button class="save" style="width:100%;margin-top:6px;" onclick="saveCustomPetToDevice()">Save Custom 3D Pet Pill</button>
+            </div>
+          </div>
+          <div class="hint">Tip: In Blender/Blockbench export <strong>Triangulated .OBJ</strong> (&le; 220 faces). Top vertices auto-tag as Head and back vertices as Tail for idle bob &amp; wag!</div>
+          <div id="savedPetList" style="margin-top:8px;"></div>
         </div>
       </div>
     </div>
@@ -399,7 +434,11 @@
           <div class="piano-row" id="pianoRow"></div>
           <div class="step-list" id="sfxStepList"></div>
           <div class="btn-row"><button onclick="addSfxStep(330,115,60)">+ Note</button><button onclick="addSfxStep(0,0,50)">+ Rest</button><button class="del" style="flex:0.6" onclick="sfxEditSteps=[];renderStepList()">Clear</button></div>
-          <div class="btn-row" style="margin-top:8px;"><button style="background:#1e3a8a;border-color:#3b82f6;" onclick="testEditorOnSpeaker()">&#9654; Test Sound</button><button class="save" onclick="saveSfxToDevice()">Save to Action Slot</button></div>
+          <div class="btn-row" style="margin-top:8px;">
+            <button style="background:#1e3a8a;border-color:#3b82f6;" onclick="testEditorOnSpeaker()">&#9654; Test Sound</button>
+            <button class="save" onclick="saveSfxToDevice()">Save Slot</button>
+            <button style="background:#166534;border-color:#4ade80;" onclick="syncAudioToVibeSlot(selSfxSlot)">Mirror &rarr; Vibe</button>
+          </div>
         </div>
         <div class="card" style="border-color:#0f766e;">
           <div class="card-title"><span style="color:#2dd4bf;">4. MP3 / WAV Audio Trimmer &amp; Converter</span><span id="wavMsg">Max 2.0s</span></div>
@@ -416,13 +455,20 @@
     <div class="view" id="view3">
       <div class="col">
         <div class="card" style="border-color:#15803d;">
-          <div class="card-title"><span style="color:#4ade80;">1. Choose Device Haptic Action</span><span id="vibeStatus" style="color:#22c55e;">Ready</span></div>
+          <div class="card-title">
+            <span style="color:#4ade80;">1. Choose Device Haptic Action</span>
+            <span id="vibeStatus" style="color:#22c55e;">Ready</span>
+          </div>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button id="vibeAutoBtn" onclick="toggleVibeAutoLink()">Auto-Link Audio &rarr; Vibe: OFF</button>
+            <button style="background:#831843;border-color:#ec4899;" onclick="syncAudioToVibeSlot(selVibeSlot)">Sync Slot from Audio</button>
+          </div>
           <div id="vibeSlotCards"></div>
+          <div class="hint">When <strong>Auto-Link</strong> is ON, playing any SFX or WAV clip automatically drives the motor from the sound's rhythm &amp; volume!</div>
         </div>
         <div class="card">
           <div class="card-title"><span>2. Haptic Pill Marketplace</span></div>
           <div class="pill-tray" id="vibePresetTray"></div>
-          <div class="hint">Click any Haptic Pill to apply it to the selected Action Slot and trigger it!</div>
         </div>
       </div>
       <div class="col">
@@ -451,7 +497,7 @@
           <div class="btn-row" style="margin-bottom:8px;">
             <button id="calScr0" class="active" onclick="setCalEditScreen(0)">Upper (1.3" ST7789)</button>
             <button id="calScr1" onclick="setCalEditScreen(1)">Lower (1.8" ST7735S)</button>
-            <button id="calScr2" onclick="setCalTargetMode(2)">Apply Pattern: Both</button>
+            <button id="calScr2" onclick="setCalTargetMode(2)">Pattern: Both</button>
           </div>
           <div class="btn-row" style="margin-bottom:6px;">
             <button id="pat0" class="active" onclick="setCalPattern(0)">Exit Cal (Clock)</button>
@@ -487,10 +533,19 @@
       <div class="col">
         <div class="card" style="border-color:#f59e0b;">
           <div class="card-title"><span id="calEditTitle">2. Calibrating: Upper Screen (ST7789)</span><span>Saved Per Screen</span></div>
-          <div class="btn-row" style="margin-bottom:10px;">
+          <div class="btn-row" style="margin-bottom:8px;">
             <button id="calInvBtn" onclick="toggleCalFlag('invert')">Invert: ON</button>
             <button id="calBgrBtn" onclick="toggleCalFlag('bgr')">Swap R/B (BGR): OFF</button>
           </div>
+          <div class="cal-row" id="calGeomRow" style="display:none;">
+            <span>Lower Glass</span>
+            <select id="calGeomSel" style="flex:1;margin:0;" onchange="onCalSlider('geom',this.value)">
+              <option value="0">128×160 Standard (0,0)</option>
+              <option value="1">132×162 GreenTab (2,1)</option>
+            </select>
+          </div>
+          <div class="cal-row"><span>X Shift</span><input type="range" id="calOffX" min="-8" max="8" value="0" oninput="onCalSlider('offX',this.value)"><strong id="calOffXTxt">0px</strong></div>
+          <div class="cal-row"><span>Y Shift</span><input type="range" id="calOffY" min="-8" max="8" value="0" oninput="onCalSlider('offY',this.value)"><strong id="calOffYTxt">0px</strong></div>
           <div class="cal-row"><span>Red Gain</span><input type="range" id="calR" min="50" max="150" value="100" oninput="onCalSlider('rGain',this.value)"><strong id="calRTxt">100%</strong></div>
           <div class="cal-row"><span>Green Gain</span><input type="range" id="calG" min="50" max="150" value="100" oninput="onCalSlider('gGain',this.value)"><strong id="calGTxt">100%</strong></div>
           <div class="cal-row"><span>Blue Gain</span><input type="range" id="calB" min="50" max="150" value="100" oninput="onCalSlider('bGain',this.value)"><strong id="calBTxt">100%</strong></div>
@@ -514,7 +569,7 @@
             <button class="del" style="flex:0.7;padding:7px 8px;" onclick="resetCalScreen()">Reset Screen</button>
             <button class="save" onclick="saveCalToDevice()">Save Screen Values</button>
           </div>
-          <div class="hint">Each screen stores its own calibration values permanently in flash / browser storage.</div>
+          <div class="hint">Each screen saves its own calibration values permanently in LittleFS flash / browser storage.</div>
         </div>
       </div>
     </div>
@@ -522,7 +577,7 @@
 
 <script>
 // ================= MODE & CONSTANTS =================
-const STORAGE_KEY = 'smartclock_unified_sim_v2';
+const STORAGE_KEY = 'smartclock_unified_sim_v4';
 let simMode = false, activeBaseUrl = '', foundClocks = new Map(), scanIdCounter = 0, syncBusy = false;
 
 const PAL = ['#000000','#ffffff','#f59e0b','#06b6d4','#ec4899','#22c55e','#ef4444','#eab308'];
@@ -530,9 +585,21 @@ const THEMES = ['#f59e0b','#06b6d4','#ec4899','#22c55e','#eab308'];
 const DAYS = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const FONT_5X7 = {'0':[14,17,19,21,25,17,14],'1':[4,12,4,4,4,4,14],'2':[14,17,1,2,4,8,31],'3':[31,2,4,2,1,17,14],'4':[2,6,10,18,31,2,2],'5':[31,16,30,1,1,17,14],'6':[6,8,16,30,17,17,14],'7':[31,1,2,4,8,8,8],'8':[14,17,17,14,17,17,14],'9':[14,17,17,15,1,2,12],':':[0,2,2,0,2,2,0]};
 const COFFEE_8X8 = ["00202000","00020200","01111100","01222110","01222101","01111110","00111100","02222220"];
-const BUILTIN_UPPER = [{id:0,name:'Companion Clock'},{id:1,name:'Analog Dial'},{id:2,name:'Pixel Clock'},{id:3,name:'Pomodoro'},{id:4,name:'Stopwatch'},{id:5,name:'Chess Clock'},{id:6,name:'Egg Timer'},{id:7,name:'Box Breathe'}];
-const BUILTIN_LOWER = [{id:0,name:'Clock Digits'},{id:1,name:'Pomodoro Bar'},{id:2,name:'Chess Split'},{id:3,name:'Timer Wide'},{id:4,name:'Breathe Wave'},{id:5,name:'Habit Tank'},{id:6,name:'Coffee Steam'},{id:7,name:'Cyber Rain'}];
-const PAIRED_PRESETS = [{name:'Desk Clock Pair',u:0,l:0},{name:'Pomodoro Pair',u:3,l:1},{name:'Chess Clock Pair',u:5,l:2},{name:'Egg Timer Pair',u:6,l:3},{name:'Stopwatch Pair',u:4,l:3},{name:'Box Breathe Pair',u:7,l:4}];
+const BUILTIN_UPPER = [
+  {id:0,name:'Companion Clock'},{id:1,name:'Analog Dial'},{id:2,name:'Pixel Clock'},{id:3,name:'Pomodoro'},
+  {id:4,name:'Stopwatch'},{id:5,name:'Chess Clock'},{id:6,name:'Egg Timer'},{id:7,name:'Box Breathe'},
+  {id:27,name:'PS1 CAT',cls:'petu',partner:21},{id:28,name:'PS1 ROBO',cls:'petu',partner:21},{id:29,name:'PS1 GEM',cls:'petu',partner:21}
+];
+const BUILTIN_LOWER = [
+  {id:0,name:'Clock Digits'},{id:1,name:'Pomodoro Bar'},{id:2,name:'Chess Split'},{id:3,name:'Timer Wide'},
+  {id:4,name:'Breathe Wave'},{id:5,name:'Habit Tank'},{id:6,name:'Coffee Steam'},{id:7,name:'Cyber Rain'},
+  {id:21,name:'Pet Mini Dots'}
+];
+const PAIRED_PRESETS = [
+  {name:'Desk Clock Pair',u:0,l:0},{name:'Pomodoro Pair',u:3,l:1},{name:'Chess Clock Pair',u:5,l:2},
+  {name:'Egg Timer Pair',u:6,l:3},{name:'Stopwatch Pair',u:4,l:3},{name:'Box Breathe Pair',u:7,l:4},
+  {name:'PS1 Cat Shimeji Pair',u:27,l:21},{name:'PS1 Robo Pet Pair',u:28,l:21}
+];
 
 const U_TPLS = {
   daytona:`@name DAYTONA\n@pair 0\nTICKS 120 120 112 118 60 #a1a1aa\nCAPSULES 120 120 102 #ffffff\nCROWN 120 26 #ffffff\nTEXT 120 40 1 #ffffff "ROLEX"\nTEXT 120 50 1 #9ca3af "OYSTER PERPETUAL"\nSUBDIAL 68 108 32 #ffffff\nBOLT 68 122 #ffffff\nTEXT 68 95 1 #ffffff "{BRIGHT}"\nSUBDIAL 172 108 32 #ffffff\nTEXT 172 93 1 #ffffff "1000"\nLINE 156 105 188 105 #ffffff\nTEXT 172 109 1 #ffffff "62"\nHEART 172 124 #ffffff\nTEXT 120 129 1 #ef4444 "DAYTONA"\nDAYDIAL 120 168 32 #ffffff\nDATEBOX 164 156 24 18 #ffffff\nTHICKHAND HH 52 5 #d4d4d8\nTHICKHAND MM 84 4 #ffffff\nHAND SS 96 #ef4444`,
@@ -572,11 +639,14 @@ const VIBE_PILLS = [
 ];
 
 // ================= SHARED STATE =================
-let st=null, customApps=[], savedAnims=[], uCodePills=[], lCodePills=[], sfxMeta=[], vibeMeta=[], photoMeta=[{name:'',valid:0,partner:255},{name:'',valid:0,partner:255},{name:'',valid:0,partner:255}];
-let animCache={}, photoImgCache=[null,null,null], calImgObj=null;
+let st=null, customApps=[], savedAnims=[], uCodePills=[], lCodePills=[], sfxMeta=[], vibeMeta=[];
+let photoMeta=[{name:'',valid:0,partner:255},{name:'',valid:0,partner:255},{name:'',valid:0,partner:255}];
+let lPhotoMeta=[{name:'',valid:0,partner:255},{name:'',valid:0,partner:255},{name:'',valid:0,partner:255}];
+let customPetMeta=[{name:'',valid:0,partner:21},{name:'',valid:0,partner:21},{name:'',valid:0,partner:21}];
+let animCache={}, photoImgCache=[null,null,null], lPhotoImgCache=[null,null,null], petMeshCache={}, calImgObj=null;
 let calCfg=[
-  {invert:1,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100},
-  {invert:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100}
+  {invert:1,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100,geom:0,offX:0,offY:0},
+  {invert:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100,geom:0,offX:0,offY:0}
 ];
 let calEditScr=0, calPat=0, calTgt=0;
 let lastSeenSndSeq=-1, lastLayoutSig='', simAnimIdx=0, selUpperId=0, selLowerId=8, selPairIdx=1, tapPick=null;
@@ -586,7 +656,7 @@ let frames=[Array(576).fill(0)], curF=0, animFps=4, tool='pen', onionSkin=false;
 let undoStack=[], redoStack=[], drawing=false, startX=0, startY=0, shapeSnapshot=null;
 let selSfxSlot=2, sfxEditSteps=[], selVibeSlot=0, vibeEditSteps=[], decodedAudio=null;
 let wavClips=[null,null,null,null], volOsdUntil=0, lastTiltSoundAngle=0, lastTickAudioTime=0, lastTickVibeTime=0;
-let opticsSmoked=true, opticsDiffused=true, prepRawImg=null;
+let opticsSmoked=true, opticsDiffused=true, prepRawImg=null, editorPetMesh=null;
 
 function hexTo565(hex){const r=parseInt(hex.slice(1,3),16),g=parseInt(hex.slice(3,5),16),b=parseInt(hex.slice(5,7),16);if(r<8&&g<8&&b<8)return 0;const c=((r&0xF8)<<8)|((g&0xFC)<<3)|(b>>3);return c===0?0x0821:c;}
 function rgbTo565(r,g,b,a=255){if(a<100||(r<12&&g<12&&b<12))return 0;const c=((r&0xF8)<<8)|((g&0xFC)<<3)|(b>>3);return c===0?0x0821:c;}
@@ -595,123 +665,130 @@ function c565ToCss(c){if(!c)return'#000000';const[r,g,b]=c565ToRgb(c);return'#'+
 function apiUrl(path){return activeBaseUrl+path;}
 function getAnimObj(slotIdx){return simMode?savedAnims[slotIdx]:animCache[slotIdx];}
 
+// ================= PS1 3D PET ENGINE IN JS =================
+function petAddTri(m,a,b,c,pal){if(m.tris.length<220)m.tris.push([a,b,c,pal]);}
+function petAddBox(m,cx,cy,cz,rx,ry,rz,part,pal){
+  const b=m.verts.length;
+  m.verts.push([cx-rx,cy+ry,cz-rz,part],[cx+rx,cy+ry,cz-rz,part],[cx+rx,cy-ry,cz-rz,part],[cx-rx,cy-ry,cz-rz,part],
+               [cx-rx,cy+ry,cz+rz,part],[cx+rx,cy+ry,cz+rz,part],[cx+rx,cy-ry,cz+rz,part],[cx-rx,cy-ry,cz+rz,part]);
+  petAddTri(m,b+4,b+5,b+6,pal);petAddTri(m,b+4,b+6,b+7,pal);petAddTri(m,b+1,b+0,b+3,pal);petAddTri(m,b+1,b+3,b+2,pal);
+  petAddTri(m,b+0,b+1,b+5,pal);petAddTri(m,b+0,b+5,b+4,pal);petAddTri(m,b+7,b+6,b+2,pal);petAddTri(m,b+7,b+2,b+3,pal);
+  petAddTri(m,b+5,b+1,b+2,pal);petAddTri(m,b+5,b+2,b+6,pal);petAddTri(m,b+0,b+4,b+7,pal);petAddTri(m,b+0,b+7,b+3,pal);
+}
+function petAddPyramid(m,cx,cy,cz,rx,ry,rz,part,pal){
+  const b=m.verts.length;
+  m.verts.push([cx-rx,cy-ry,cz-rz,part],[cx+rx,cy-ry,cz-rz,part],[cx+rx,cy-ry,cz+rz,part],[cx-rx,cy-ry,cz+rz,part],[cx,cy+ry,cz,part]);
+  petAddTri(m,b+4,b+2,b+3,pal);petAddTri(m,b+4,b+1,b+2,pal);petAddTri(m,b+4,b+0,b+1,pal);petAddTri(m,b+4,b+3,b+0,pal);
+  petAddTri(m,b+3,b+2,b+1,pal);petAddTri(m,b+3,b+1,b+0,pal);
+}
+function petAddOcta(m,cx,cy,cz,rx,ry,rz,part,pal){
+  const b=m.verts.length;
+  m.verts.push([cx,cy+ry,cz,part],[cx,cy-ry,cz,part],[cx,cy,cz+rz,part],[cx,cy,cz-rz,part],[cx+rx,cy,cz,part],[cx-rx,cy,cz,part]);
+  petAddTri(m,b+0,b+4,b+2,pal);petAddTri(m,b+0,b+3,b+4,pal);petAddTri(m,b+0,b+5,b+3,pal);petAddTri(m,b+0,b+2,b+5,pal);
+  petAddTri(m,b+1,b+2,b+4,pal);petAddTri(m,b+1,b+4,b+3,pal);petAddTri(m,b+1,b+3,b+5,pal);petAddTri(m,b+1,b+5,b+2,pal);
+}
+function buildBuiltinPetMesh(id){
+  const m={name:'PS1 CAT',pal:Array(16).fill(0),verts:[],tris:[]};
+  if(id===27){
+    m.pal[0]=0xFD20;m.pal[1]=0xFFFF;m.pal[2]=0xFBB2;m.pal[3]=0x18E3;m.pal[4]=0x07FF;m.pal[5]=0xFFE0;
+    petAddBox(m,0,-14,0,18,16,15,0,0);petAddBox(m,0,-16,14,10,11,3,0,1);petAddBox(m,0,3,1,19,3,16,0,4);petAddBox(m,0,1,19,4,4,4,0,5);
+    petAddBox(m,0,25,4,24,19,20,1,0);petAddBox(m,0,16,24,13,7,4,1,1);petAddBox(m,0,20,28,4,3,2,1,2);petAddBox(m,-11,27,24,4,5,2,1,3);petAddBox(m,11,27,24,4,5,2,1,3);
+    petAddPyramid(m,-16,51,4,9,10,8,1,0);petAddPyramid(m,16,51,4,9,10,8,1,0);
+    petAddBox(m,0,-10,-26,5,13,12,2,0);petAddBox(m,0,12,-35,4,12,4,2,1);
+    petAddBox(m,-13,-34,9,6,6,7,3,1);petAddBox(m,13,-34,9,6,6,7,3,1);petAddBox(m,-13,-34,-9,6,6,7,3,0);petAddBox(m,13,-34,-9,6,6,7,3,0);
+  }else if(id===28){
+    m.name='PS1 ROBO';m.pal[0]=0xBDF7;m.pal[1]=0x3186;m.pal[2]=0x07FF;m.pal[3]=0xFD20;
+    petAddBox(m,0,-12,0,19,18,14,0,0);petAddBox(m,0,-12,15,8,7,2,0,3);petAddBox(m,0,26,0,21,16,17,1,0);petAddBox(m,0,26,17,16,8,2,1,2);
+    petAddBox(m,0,49,0,2,8,2,1,1);petAddOcta(m,0,60,0,6,6,6,1,3);petAddBox(m,-25,-10,2,6,14,6,3,1);petAddBox(m,25,-10,2,6,14,6,3,1);
+    petAddBox(m,-10,-37,0,7,8,9,3,1);petAddBox(m,10,-37,0,7,8,9,3,1);petAddBox(m,0,-10,-18,12,12,5,2,1);
+  }else{
+    m.name='PS1 GEM';m.pal[0]=0x07FF;m.pal[1]=0xF81F;m.pal[2]=0xFFE0;
+    petAddOcta(m,0,4,0,32,46,32,0,0);petAddOcta(m,0,56,0,11,14,11,1,1);petAddOcta(m,-42,-6,0,8,12,8,2,2);petAddOcta(m,42,-6,0,8,12,8,3,2);
+  }
+  return m;
+}
+function getPetMesh(id){
+  if(id>=27&&id<=29){if(!petMeshCache[id])petMeshCache[id]=buildBuiltinPetMesh(id);return petMeshCache[id];}
+  if(!simMode&&activeBaseUrl&&!petMeshCache[id]){
+    petMeshCache[id]='loading';
+    fetch(apiUrl('/get_pet?val='+id)).then(r=>r.json()).then(d=>{petMeshCache[id]=d;}).catch(()=>{petMeshCache[id]=null;});
+    return null;
+  }
+  return (petMeshCache[id]&&petMeshCache[id]!=='loading')?petMeshCache[id]:null;
+}
+function shadeCss565(c565,sh){
+  const [r,g,b]=c565ToRgb(c565);
+  return `rgb(${Math.min(255,Math.round(r*sh))},${Math.min(255,Math.round(g*sh))},${Math.min(255,Math.round(b*sh))})`;
+}
+function renderPetOnCtx(ctx,m,petYaw,petX,petY,petSleep,petHappyT,orbitSpin=false){
+  if(!m||!m.verts||!m.tris)return;
+  const t=Date.now()*0.0035, yaw=orbitSpin?(t*0.8):(petYaw+(petSleep?0:Math.sin(t*0.55)*0.14)), pitch=petSleep?0.35:0.15;
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const bob=petSleep?(Math.sin(t*0.6)*1.5+16):(Math.abs(Math.sin(t))*-3.5-(petHappyT||0)*14);
+  const headNod=petSleep?0.25:Math.sin(t*1.3)*0.12, tailWag=petSleep?0:Math.sin(t*2.8)*0.35, limbKick=((petHappyT||0)>0.05)?Math.sin(t*4.5)*6:0;
+  const sx=[],syArr=[],sz=[];
+  for(let i=0;i<m.verts.length;i++){
+    let [x,y,z,part]=m.verts[i];
+    if(part===1){const c=Math.cos(headNod),s=Math.sin(headNod),ny=y*c-z*s,nz=y*s+z*c;y=ny+(petSleep?-8:0);z=nz;}
+    else if(part===2){const c=Math.cos(tailWag),s=Math.sin(tailWag),nx=x*c-z*s,nz=x*s+z*c;x=nx;z=nz;}
+    else if(part===3)y+=(x<0?limbKick:-limbKick);
+    const rx=x*cy+z*sy, rz=-x*sy+z*cy, ry=y*cp-rz*sp, fz=y*sp+rz*cp, persp=240/(240-fz*0.65);
+    sx[i]=Math.round(120+petX+rx*persp)&~1; syArr[i]=Math.round(122+petY+bob-ry*persp)&~1; sz[i]=fz;
+  }
+  const vis=[];
+  for(let i=0;i<m.tris.length;i++){
+    const [a,b,c,pal]=m.tris[i]; if(a>=sx.length||b>=sx.length||c>=sx.length)continue;
+    const x0=sx[a],y0=syArr[a],x1=sx[b],y1=syArr[b],x2=sx[c],y2=syArr[c];
+    const cross=(x1-x0)*(y2-y0)-(y1-y0)*(x2-x0); if(cross<=0)continue;
+    const zAvg=(sz[a]+sz[b]+sz[c])/3;
+    const nx=(y1-y0)*(sz[c]-sz[a])-(sz[b]-sz[a])*(y2-y0), ny=(sz[b]-sz[a])*(x2-x0)-(x1-x0)*(sz[c]-sz[a]), nz=cross;
+    const len=Math.hypot(nx,ny,nz)+1, dot=(nx*-0.35+ny*-0.55+nz*0.75)/len;
+    let sh=Math.max(0.35,Math.min(1.15,0.42+Math.max(0,dot)*0.72)); if(petSleep)sh*=0.65;
+    vis.push({a,b,c,z:zAvg,col:shadeCss565(m.pal[pal&15],sh)});
+  }
+  vis.sort((u,v)=>u.z-v.z);
+  vis.forEach(tr=>{ctx.fillStyle=tr.col;ctx.beginPath();ctx.moveTo(sx[tr.a],syArr[tr.a]);ctx.lineTo(sx[tr.b],syArr[tr.b]);ctx.lineTo(sx[tr.c],syArr[tr.c]);ctx.closePath();ctx.fill();});
+  if(petSleep){ctx.fillStyle='#06b6d4';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText('Zzz',170,62-((Math.floor(Date.now()/450)%3)*4));}
+}
+
 // ================= RADAR & MODE SWITCHER =================
 if(location.protocol==='https:')document.getElementById('httpsWarn').style.display='block';
 function getSavedIps(){try{return JSON.parse(localStorage.getItem('sc_saved_ips')||'[]');}catch(e){return[];}}
 function saveIpHistory(ip){try{const arr=getSavedIps().filter(x=>x!==ip);arr.unshift(ip);localStorage.setItem('sc_saved_ips',JSON.stringify(arr.slice(0,6)));}catch(e){}}
-
-function renderRadarDots(){
-  const cont=document.getElementById('radarDots');cont.innerHTML='';
-  const list=Array.from(foundClocks.values()),radii=[62,95,122];
-  list.forEach((clk,idx)=>{
-    const ang=((idx*137.5)-55)*Math.PI/180,rad=radii[idx%radii.length],cx=155+Math.cos(ang)*rad,cy=155+Math.sin(ang)*rad;
-    const dot=document.createElement('div');dot.className='clock-dot';dot.style.left=cx+'px';dot.style.top=cy+'px';
-    dot.innerHTML=`<div class="dot-orb"></div><div class="dot-lbl">${clk.name}</div><div class="dot-ip">${clk.ip}</div>`;
-    dot.onclick=()=>connectToClock(clk);cont.appendChild(dot);
-  });
-}
-
-async function probeHost(host,timeoutMs=950){
-  const ctrl=new AbortController(),tid=setTimeout(()=>ctrl.abort(),timeoutMs);
-  try{
-    const r=await fetch(`http://${host}/ping`,{signal:ctrl.signal});clearTimeout(tid);
-    const d=await r.json();
-    if(d&&d.app==='SmartClock'){
-      const ip=d.ip||host;
-      foundClocks.set(d.id||ip,{id:d.id||ip,name:d.name||'SmartClock',ip,url:`http://${ip}`});
-      saveIpHistory(ip);renderRadarDots();
-      document.getElementById('radarStatus').textContent=`Found ${foundClocks.size} clock(s) — Tap a dot to connect!`;
-      return true;
-    }
-  }catch(e){clearTimeout(tid);}
-  return false;
-}
-
-async function startRadarScan(){
-  const myScan=++scanIdCounter,sweep=document.getElementById('radarSweep');
-  sweep.classList.remove('idle');foundClocks.clear();renderRadarDots();
-  document.getElementById('radarStatus').textContent='Probing mDNS, Hotspot & saved clocks...';
-  const fastHosts=['smartclock.local','192.168.4.1',...getSavedIps()];
-  await Promise.all(fastHosts.map(h=>probeHost(h,1100)));
-  if(myScan!==scanIdCounter)return;
-  const sub=(document.getElementById('subnetInput').value||'192.168.1').trim().replace(/\.$/,'');
-  document.getElementById('radarStatus').textContent=`Scanning ${sub}.1 – ${sub}.254...`;
-  const ips=[];for(let i=1;i<=254;i++)ips.push(`${sub}.${i}`);
-  for(let i=0;i<ips.length;i+=32){if(myScan!==scanIdCounter)return;await Promise.all(ips.slice(i,i+32).map(ip=>probeHost(ip,750)));}
-  sweep.classList.add('idle');
-  document.getElementById('radarStatus').textContent=foundClocks.size>0
-    ?`Found ${foundClocks.size} SmartClock(s) — Tap a dot!`
-    :`No ESP32 clocks found on ${sub}.x — Enter IP or use Simulator Mode below`;
-}
-
-async function connectByIp(){
-  const ip=document.getElementById('manualIp').value.trim().replace(/^https?:\/\//,'').replace(/\/$/,'');if(!ip)return;
-  document.getElementById('radarStatus').textContent=`Connecting to ${ip}...`;
-  const ok=await probeHost(ip,2000);
-  if(ok){const first=Array.from(foundClocks.values()).find(c=>c.ip===ip||c.url===`http://${ip}`);if(first)connectToClock(first);}
-  else document.getElementById('radarStatus').textContent=`Could not reach ${ip}. Use Simulator Mode below if offline.`;
-}
-
-function setModeUI(){
-  document.getElementById('simTopBtns').style.display=simMode?'flex':'none';
-  document.getElementById('simTiltRow').style.display=simMode?'flex':'none';
-  document.getElementById('simLdrRow').style.display=simMode?'flex':'none';
-  document.getElementById('ldrHint').style.display=simMode?'none':'block';
-  document.getElementById('syncBadge').style.color=simMode?'#38bdf8':'#22c55e';
-}
+function renderRadarDots(){const cont=document.getElementById('radarDots');cont.innerHTML='';const list=Array.from(foundClocks.values()),radii=[62,95,122];list.forEach((clk,idx)=>{const ang=((idx*137.5)-55)*Math.PI/180,rad=radii[idx%radii.length],cx=155+Math.cos(ang)*rad,cy=155+Math.sin(ang)*rad;const dot=document.createElement('div');dot.className='clock-dot';dot.style.left=cx+'px';dot.style.top=cy+'px';dot.innerHTML=`<div class="dot-orb"></div><div class="dot-lbl">${clk.name}</div><div class="dot-ip">${clk.ip}</div>`;dot.onclick=()=>connectToClock(clk);cont.appendChild(dot);});}
+async function probeHost(host,timeoutMs=950){const ctrl=new AbortController(),tid=setTimeout(()=>ctrl.abort(),timeoutMs);try{const r=await fetch(`http://${host}/ping`,{signal:ctrl.signal});clearTimeout(tid);const d=await r.json();if(d&&d.app==='SmartClock'){const ip=d.ip||host;foundClocks.set(d.id||ip,{id:d.id||ip,name:d.name||'SmartClock',ip,url:`http://${ip}`});saveIpHistory(ip);renderRadarDots();document.getElementById('radarStatus').textContent=`Found ${foundClocks.size} clock(s) — Tap a dot to connect!`;return true;}}catch(e){clearTimeout(tid);}return false;}
+async function startRadarScan(){const myScan=++scanIdCounter,sweep=document.getElementById('radarSweep');sweep.classList.remove('idle');foundClocks.clear();renderRadarDots();document.getElementById('radarStatus').textContent='Probing mDNS, Hotspot & saved clocks...';const fastHosts=['smartclock.local','192.168.4.1',...getSavedIps()];await Promise.all(fastHosts.map(h=>probeHost(h,1100)));if(myScan!==scanIdCounter)return;const sub=(document.getElementById('subnetInput').value||'192.168.1').trim().replace(/\.$/,'');document.getElementById('radarStatus').textContent=`Scanning ${sub}.1 – ${sub}.254...`;const ips=[];for(let i=1;i<=254;i++)ips.push(`${sub}.${i}`);for(let i=0;i<ips.length;i+=32){if(myScan!==scanIdCounter)return;await Promise.all(ips.slice(i,i+32).map(ip=>probeHost(ip,750)));}sweep.classList.add('idle');document.getElementById('radarStatus').textContent=foundClocks.size>0?`Found ${foundClocks.size} SmartClock(s) — Tap a dot!`:`No ESP32 clocks found on ${sub}.x — Enter IP or use Simulator Mode below`;}
+async function connectByIp(){const ip=document.getElementById('manualIp').value.trim().replace(/^https?:\/\//,'').replace(/\/$/,'');if(!ip)return;document.getElementById('radarStatus').textContent=`Connecting to ${ip}...`;const ok=await probeHost(ip,2000);if(ok){const first=Array.from(foundClocks.values()).find(c=>c.ip===ip||c.url===`http://${ip}`);if(first)connectToClock(first);}else document.getElementById('radarStatus').textContent=`Could not reach ${ip}. Use Simulator Mode below if offline.`;}
+function setModeUI(){document.getElementById('simTopBtns').style.display=simMode?'flex':'none';document.getElementById('simTiltRow').style.display=simMode?'flex':'none';document.getElementById('simLdrRow').style.display=simMode?'flex':'none';document.getElementById('ldrHint').style.display=simMode?'none':'block';document.getElementById('syncBadge').style.color=simMode?'#38bdf8':'#22c55e';}
 
 function connectToClock(clk){
   scanIdCounter++; simMode=false; activeBaseUrl=clk.url;
-  document.getElementById('radarView').style.display='none';
-  document.getElementById('appView').style.display='flex';
-  setModeUI();
-  document.getElementById('activeClockTitle').textContent=clk.name;
-  document.getElementById('renameInput').value=clk.name;
-  lastSeenSndSeq=-1; lastLayoutSig=''; animCache={}; photoImgCache=[null,null,null]; sfxEditSteps=[]; vibeEditSteps=[];
+  document.getElementById('radarView').style.display='none'; document.getElementById('appView').style.display='flex';
+  setModeUI(); document.getElementById('activeClockTitle').textContent=clk.name; document.getElementById('renameInput').value=clk.name;
+  lastSeenSndSeq=-1; lastLayoutSig=''; animCache={}; photoImgCache=[null,null,null]; lPhotoImgCache=[null,null,null]; petMeshCache={}; sfxEditSteps=[]; vibeEditSteps=[];
   loadStudio(); syncNow();
 }
-
 function launchSimulator(){
   scanIdCounter++; simMode=true; activeBaseUrl='';
-  document.getElementById('radarView').style.display='none';
-  document.getElementById('appView').style.display='flex';
-  setModeUI();
-  sfxEditSteps=[]; vibeEditSteps=[];
-  loadSim();
-  document.getElementById('activeClockTitle').textContent=st.name||'SMARTCLOCK SIM';
-  document.getElementById('renameInput').value=st.name||'SMARTCLOCK SIM';
+  document.getElementById('radarView').style.display='none'; document.getElementById('appView').style.display='flex';
+  setModeUI(); sfxEditSteps=[]; vibeEditSteps=[]; loadSim();
+  document.getElementById('activeClockTitle').textContent=st.name||'SMARTCLOCK SIM'; document.getElementById('renameInput').value=st.name||'SMARTCLOCK SIM';
   document.getElementById('syncBadge').textContent='Simulator Mode • Saved in browser';
   syncUIFromState(); loadStudio(); renderAll();
 }
-
-function openRadar(){
-  activeBaseUrl=''; simMode=false; syncBusy=false;
-  document.getElementById('appView').style.display='none';
-  document.getElementById('radarView').style.display='flex';
-  startRadarScan();
-}
-
-function renameClock(){
-  const nm=document.getElementById('renameInput').value.trim();if(!nm)return;
-  if(simMode){
-    st.name=nm.slice(0,16).toUpperCase(); document.getElementById('activeClockTitle').textContent=st.name; saveSim();
-  }else if(activeBaseUrl){
-    fetch(apiUrl('/set_name'),{method:'POST',body:nm}).then(r=>r.text()).then(newName=>{document.getElementById('activeClockTitle').textContent=newName;syncNow();});
-  }
-}
+function openRadar(){activeBaseUrl='';simMode=false;syncBusy=false;document.getElementById('appView').style.display='none';document.getElementById('radarView').style.display='flex';startRadarScan();}
+function renameClock(){const nm=document.getElementById('renameInput').value.trim();if(!nm)return;if(simMode){st.name=nm.slice(0,16).toUpperCase();document.getElementById('activeClockTitle').textContent=st.name;saveSim();}else if(activeBaseUrl){fetch(apiUrl('/set_name'),{method:'POST',body:nm}).then(r=>r.text()).then(newName=>{document.getElementById('activeClockTitle').textContent=newName;syncNow();});}}
 
 // ================= SIMULATOR DEFAULT STATE =================
 function buildSeededAnims(){
-  const fCoffee=[];
-  for(let f=0;f<4;f++){const arr=Array(576).fill(0);for(let r=0;r<8;r++)for(let c=0;c<8;c++){const px=parseInt(COFFEE_8X8[r][c]),sh=(r<2&&(f%2===1))?1:0;if(px)arr[(12+r)*18+(5+c+sh)]=hexTo565(PAL[px]);}fCoffee.push(arr);}
-  const fSmile=[];
-  for(let f=0;f<2;f++){const arr=Array(576).fill(0);for(let y=4;y<20;y++)for(let x=4;x<20;x++){const d=(x-12)*(x-12)+(y-12)*(y-12);if(d>=48&&d<=64)arr[y*24+x]=hexTo565('#f59e0b');}const cE=hexTo565('#06b6d4'),cM=hexTo565('#ffffff');if(f===0){arr[9*24+9]=cE;arr[10*24+9]=cE;arr[9*24+14]=cE;arr[10*24+14]=cE;}else{arr[10*24+8]=cE;arr[10*24+9]=cE;arr[10*24+14]=cE;arr[10*24+15]=cE;}for(let x=9;x<=14;x++)arr[((x===9||x===14)?14:15)*24+x]=cM;fSmile.push(arr);}
+  const fCoffee=[];for(let f=0;f<4;f++){const arr=Array(576).fill(0);for(let r=0;r<8;r++)for(let c=0;c<8;c++){const px=parseInt(COFFEE_8X8[r][c]),sh=(r<2&&(f%2===1))?1:0;if(px)arr[(12+r)*18+(5+c+sh)]=hexTo565(PAL[px]);}fCoffee.push(arr);}
+  const fSmile=[];for(let f=0;f<2;f++){const arr=Array(576).fill(0);for(let y=4;y<20;y++)for(let x=4;x<20;x++){const d=(x-12)*(x-12)+(y-12)*(y-12);if(d>=48&&d<=64)arr[y*24+x]=hexTo565('#f59e0b');}const cE=hexTo565('#06b6d4'),cM=hexTo565('#ffffff');if(f===0){arr[9*24+9]=cE;arr[10*24+9]=cE;arr[9*24+14]=cE;arr[10*24+14]=cE;}else{arr[10*24+8]=cE;arr[10*24+9]=cE;arr[10*24+14]=cE;arr[10*24+15]=cE;}for(let x=9;x<=14;x++)arr[((x===9||x===14)?14:15)*24+x]=cM;fSmile.push(arr);}
   return [{name:'COFFEE',tgt:0,len:4,fps:4,partner:255,frames:fCoffee},{name:'SMILEY',tgt:1,len:2,fps:2,partner:255,frames:fSmile}];
 }
 function getDefaultSimState(){
   const now=new Date();
   return {
-    st:{name:'SMARTCLOCK SIM',ori:0,angle:0,theme:0,uLay:[14,3,5],lLay:[0,1,2],on:true,muted:false,vol:80,vibeOn:true,vibeStr:100,auto:true,bright:80,ldr:2600,hh:now.getHours(),mm:now.getMinutes(),ss:now.getSeconds(),dow:now.getDay(),date:now.getDate(),pomoMin:25,pomoBreakMin:5,pomoBreak:false,pomoSec:25*60,pomoRun:false,swSec:0,swRun:false,chessMin:5,chessW:300,chessB:300,chessTurn:0,chessRun:false,chessUp:false,eggMin:4,eggSec:240,eggRun:false,breathRun:false,breathTick:0,cVals:[0,240,0,0,0,0],cRuns:[false,false,false,false,false,false],sVals:[1,1,0,0],sRuns:[false,false,false,false]},
+    st:{name:'SMARTCLOCK SIM',ori:0,angle:0,theme:0,uLay:[14,3,5],lLay:[0,1,2],on:true,muted:false,vol:80,vibeOn:true,vibeStr:100,vibeAuto:false,auto:true,bright:80,ldr:2600,petX:0,petY:12,petYaw:0.45,petSleep:false,petHappy:0,hh:now.getHours(),mm:now.getMinutes(),ss:now.getSeconds(),dow:now.getDay(),date:now.getDate(),pomoMin:25,pomoBreakMin:5,pomoBreak:false,pomoSec:25*60,pomoRun:false,swSec:0,swRun:false,chessMin:5,chessW:300,chessB:300,chessTurn:0,chessRun:false,chessUp:false,eggMin:4,eggSec:240,eggRun:false,breathRun:false,breathTick:0,cVals:[0,240,0,0,0,0],cRuns:[false,false,false,false,false,false],sVals:[1,1,0,0],sRuns:[false,false,false,false]},
     customApps:[{name:'STUDY GOAL',type:1,target:6,color:5},{name:'TEA 4M',type:0,target:4,color:2}],
     savedAnims:buildSeededAnims(),
     uCodePills:[{name:'DAYTONA',partner:0,code:U_TPLS.daytona},{name:'DICE ROLL',partner:255,code:U_TPLS.dice}],
@@ -719,18 +796,18 @@ function getDefaultSimState(){
     sfxMeta:[{name:'Bassy Thock',mode:0,steps:SFX_PRESETS[0].steps.map(s=>[...s])},{name:'2-Stage Switch',mode:0,steps:SFX_PRESETS[1].steps.map(s=>[...s])},{name:'Warm Marimba',mode:0,steps:SFX_PRESETS[3].steps.map(s=>[...s])},{name:'Tilt Tick',mode:0,steps:SFX_PRESETS[2].steps.map(s=>[...s])}],
     vibeMeta:[{name:'iPod Click',steps:[[220,16]]},{name:'2-Stage Tap',steps:[[255,18],[0,22],[170,12]]},{name:'Triple Alert',steps:[[255,160],[0,90],[255,160],[0,90],[255,220]]},{name:'Soft Ratchet',steps:[[180,13]]}],
     photoMeta:[{name:'',valid:0,partner:255,dataUrl:''},{name:'',valid:0,partner:255,dataUrl:''},{name:'',valid:0,partner:255,dataUrl:''}],
-    calCfg:[
-      {invert:1,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100},
-      {invert:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100}
-    ],
+    lPhotoMeta:[{name:'',valid:0,partner:255,dataUrl:''},{name:'',valid:0,partner:255,dataUrl:''},{name:'',valid:0,partner:255,dataUrl:''}],
+    customPetMeta:[{name:'',valid:0,partner:21,mesh:null},{name:'',valid:0,partner:21,mesh:null},{name:'',valid:0,partner:21,mesh:null}],
+    calCfg:[{invert:1,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100,geom:0,offX:0,offY:0},{invert:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100,geom:0,offX:0,offY:0}],
     calImgDataUrl:''
   };
 }
 function saveSim(){
   if(!simMode)return;
   try{
-    const pSave=photoMeta.map((p,i)=>({name:p.name,valid:p.valid,partner:p.partner,dataUrl:p.dataUrl||''}));
-    localStorage.setItem(STORAGE_KEY,JSON.stringify({st,customApps,savedAnims,uCodePills,lCodePills,sfxMeta,vibeMeta,photoMeta:pSave,calCfg,calImgDataUrl:calImgObj?calImgObj.src:''}));
+    const pSave=photoMeta.map(p=>({name:p.name,valid:p.valid,partner:p.partner,dataUrl:p.dataUrl||''}));
+    const lpSave=lPhotoMeta.map(p=>({name:p.name,valid:p.valid,partner:p.partner,dataUrl:p.dataUrl||''}));
+    localStorage.setItem(STORAGE_KEY,JSON.stringify({st,customApps,savedAnims,uCodePills,lCodePills,sfxMeta,vibeMeta,photoMeta:pSave,lPhotoMeta:lpSave,customPetMeta,calCfg,calImgDataUrl:calImgObj?calImgObj.src:''}));
   }catch(e){}
 }
 function loadSim(){
@@ -741,47 +818,23 @@ function loadSim(){
   customApps=src.customApps||def.customApps; savedAnims=src.savedAnims||def.savedAnims;
   uCodePills=src.uCodePills||def.uCodePills; lCodePills=src.lCodePills||def.lCodePills;
   sfxMeta=src.sfxMeta||def.sfxMeta; vibeMeta=src.vibeMeta||def.vibeMeta;
-  calCfg=src.calCfg||def.calCfg;
-  photoMeta=(src.photoMeta||def.photoMeta).map((p,i)=>{
-    photoImgCache[i]=null;
-    if(p.valid&&p.dataUrl){const im=new Image();im.onload=()=>{photoImgCache[i]=im;renderAll();};im.src=p.dataUrl;}
-    return p;
-  });
-  calImgObj=null;
-  if(src.calImgDataUrl){const im=new Image();im.onload=()=>{calImgObj=im;renderAll();};im.src=src.calImgDataUrl;}
+  calCfg=(src.calCfg||def.calCfg).map((c,i)=>Object.assign({},def.calCfg[i],c));
+  photoMeta=(src.photoMeta||def.photoMeta).map((p,i)=>{photoImgCache[i]=null;if(p.valid&&p.dataUrl){const im=new Image();im.onload=()=>{photoImgCache[i]=im;renderAll();};im.src=p.dataUrl;}return p;});
+  lPhotoMeta=(src.lPhotoMeta||def.lPhotoMeta).map((p,i)=>{lPhotoImgCache[i]=null;if(p.valid&&p.dataUrl){const im=new Image();im.onload=()=>{lPhotoImgCache[i]=im;renderAll();};im.src=p.dataUrl;}return p;});
+  customPetMeta=(src.customPetMeta||def.customPetMeta).map((p,i)=>{if(p.valid&&p.mesh)petMeshCache[30+i]=p.mesh;return p;});
+  calImgObj=null; if(src.calImgDataUrl){const im=new Image();im.onload=()=>{calImgObj=im;renderAll();};im.src=src.calImgDataUrl;}
   uCodePills.forEach((c,i)=>parseScriptMeta(c.code,i,false));
 }
-function resetSimulator(){
-  if(!simMode)return;
-  localStorage.removeItem(STORAGE_KEY); wavClips=[null,null,null,null];
-  loadSim(); sfxEditSteps=[]; vibeEditSteps=[]; calPat=0; calTgt=0;
-  document.getElementById('activeClockTitle').textContent=st.name;
-  document.getElementById('renameInput').value=st.name;
-  syncUIFromState(); loadStudio(); renderCalUI(); renderAll();
-}
+function resetSimulator(){if(!simMode)return;localStorage.removeItem(STORAGE_KEY);wavClips=[null,null,null,null];petMeshCache={};loadSim();sfxEditSteps=[];vibeEditSteps=[];calPat=0;calTgt=0;document.getElementById('activeClockTitle').textContent=st.name;document.getElementById('renameInput').value=st.name;syncUIFromState();loadStudio();renderCalUI();renderAll();}
 
-// ================= WEB AUDIO & HAPTIC ENGINE =================
+// ================= WEB AUDIO, HAPTICS & AUDIO-TO-VIBE =================
 let audioCtx=null;
 function ensureAudio(){if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();if(audioCtx.state==='suspended')audioCtx.resume();}
 window.addEventListener('pointerdown',ensureAudio,{once:true});
-function playToneBrowser(f,d,v=0.07,t='square'){
-  ensureAudio(); if(f<=0||v<=0)return;
-  const o=audioCtx.createOscillator(),g=audioCtx.createGain();
-  o.type=t; o.frequency.setValueAtTime(f,audioCtx.currentTime);
-  g.gain.setValueAtTime(v,audioCtx.currentTime);
-  g.gain.exponentialRampToValueAtTime(0.0008,audioCtx.currentTime+Math.max(0.01,d));
-  o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime+Math.max(0.012,d));
-}
-function playStepsBrowser(steps){
-  if(!st||st.muted||st.vol<=0)return;
-  const gain=Math.pow(st.vol/100,2.4); let t=0;
-  steps.forEach(s=>{const ms=s[2]||50,pwr=(s[1]||100)/128;if(s[0]>0&&pwr>0)setTimeout(()=>playToneBrowser(s[0],ms/1000,0.11*pwr*gain,'square'),t);t+=ms;});
-}
-function playAudioBufferGain(buf){
-  ensureAudio(); if(!buf||!st||st.muted||st.vol<=0)return;
-  const src=audioCtx.createBufferSource(),g=audioCtx.createGain();
-  src.buffer=buf; g.gain.value=Math.pow(st.vol/100,2.4)*0.8; src.connect(g); g.connect(audioCtx.destination); src.start();
-}
+function playToneBrowser(f,d,v=0.07,t='square'){ensureAudio();if(f<=0||v<=0)return;const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=t;o.frequency.setValueAtTime(f,audioCtx.currentTime);g.gain.setValueAtTime(v,audioCtx.currentTime);g.gain.exponentialRampToValueAtTime(0.0008,audioCtx.currentTime+Math.max(0.01,d));o.connect(g);g.connect(audioCtx.destination);o.start();o.stop(audioCtx.currentTime+Math.max(0.012,d));}
+function playStepsBrowser(steps){if(!st||st.muted||st.vol<=0)return;const gain=Math.pow(st.vol/100,2.4);let t=0;steps.forEach(s=>{const ms=s[2]||50,pwr=(s[1]||100)/128;if(s[0]>0&&pwr>0)setTimeout(()=>playToneBrowser(s[0],ms/1000,0.11*pwr*gain,'square'),t);t+=ms;});}
+function playAudioBufferGain(buf){ensureAudio();if(!buf||!st||st.muted||st.vol<=0)return;const src=audioCtx.createBufferSource(),g=audioCtx.createGain();src.buffer=buf;g.gain.value=Math.pow(st.vol/100,2.4)*0.8;src.connect(g);g.connect(audioCtx.destination);src.start();}
+
 let vibeTimers=[];
 function runVibePattern(steps){
   vibeTimers.forEach(t=>clearTimeout(t)); vibeTimers=[];
@@ -790,64 +843,59 @@ function runVibePattern(steps){
   if(!st||!st.vibeOn||st.vibeStr<=0||!steps||!steps.length)return;
   if(simMode&&navigator.vibrate){try{navigator.vibrate(steps.map(s=>Math.max(1,Math.round(s[1]*(st.vibeStr/100)))));}catch(e){}}
   let t=0;
-  steps.forEach(s=>{
-    const pwr=s[0],ms=s[1];
-    vibeTimers.push(setTimeout(()=>{
-      if(pwr>0){body.classList.add('buzzing');badge.classList.add('active');badge.innerHTML=`&#9679; BUZZ ${Math.round(pwr*st.vibeStr/100)}`;}
-      else{body.classList.remove('buzzing');badge.classList.remove('active');badge.innerHTML='&#9679; HAPTIC IDLE';}
-    },t));
-    t+=ms;
-  });
+  steps.forEach(s=>{const pwr=s[0],ms=s[1];vibeTimers.push(setTimeout(()=>{if(pwr>0){body.classList.add('buzzing');badge.classList.add('active');badge.innerHTML=`&#9679; BUZZ ${Math.round(pwr*st.vibeStr/100)}`;}else{body.classList.remove('buzzing');badge.classList.remove('active');badge.innerHTML='&#9679; HAPTIC IDLE';}},t));t+=ms;});
   vibeTimers.push(setTimeout(()=>{body.classList.remove('buzzing');badge.classList.remove('active');badge.innerHTML='&#9679; HAPTIC IDLE';},t+10));
 }
+
+function deriveVibeStepsFromSfx(slotIdx){
+  const sl=sfxMeta[slotIdx]; if(!sl)return [[220,16]];
+  const out=[];
+  if(sl.mode===1&&wavClips[slotIdx]){
+    const pcm=wavClips[slotIdx].getChannelData(0), chunks=Math.min(14,Math.max(1,Math.floor(pcm.length/480))), stepSz=Math.floor(pcm.length/chunks), chunkMs=Math.max(20,Math.round((stepSz/8000)*1000));
+    for(let c=0;c<chunks;c++){
+      let pk=0; for(let i=c*stepSz;i<(c+1)*stepSz&&i<pcm.length;i++)pk=Math.max(pk,Math.abs(pcm[i]));
+      const pwr=pk>0.12?Math.min(255,Math.round(110+pk*145)):0;
+      if(out.length&&((out[out.length-1][0]>0)===(pwr>0))){out[out.length-1][1]+=chunkMs;out[out.length-1][0]=Math.max(out[out.length-1][0],pwr);}else out.push([pwr,chunkMs]);
+    }
+  }else{
+    const steps=sl.steps||[], stride=Math.max(1,Math.ceil(steps.length/16));
+    for(let i=0;i<steps.length&&out.length<16;i+=stride){
+      let ms=0, mx=0;
+      for(let k=i;k<i+stride&&k<steps.length;k++){ms+=(steps[k][2]||50);if(steps[k][0]>0&&steps[k][1]>0)mx=Math.max(mx,Math.min(255,Math.round(90+(steps[k][1]/128)*165)));}
+      const clampedMs=Math.max(mx>0?12:1,Math.min(2000,ms));
+      if(out.length&&((out[out.length-1][0]>0)===(mx>0))){out[out.length-1][1]+=clampedMs;out[out.length-1][0]=Math.max(out[out.length-1][0],mx);}else out.push([mx,clampedMs]);
+    }
+  }
+  return out.length?out:[[200,20]];
+}
+
 function playSimSound(trackNum,isShortTick=false){
   const idx=Math.max(0,Math.min(3,trackNum-1)),now=Date.now();
-  if(st.vibeOn&&st.vibeStr>0){const minVG=(trackNum===4)?45:15;if(!isShortTick||now-lastTickVibeTime>=minVG){lastTickVibeTime=now;if(vibeMeta[idx])runVibePattern(vibeMeta[idx].steps);}}
+  if(st.vibeOn&&st.vibeStr>0){
+    const minVG=(trackNum===4)?45:15;
+    if(!isShortTick||now-lastTickVibeTime>=minVG){
+      lastTickVibeTime=now;
+      if(st.vibeAuto&&!st.muted&&st.vol>0)runVibePattern(deriveVibeStepsFromSfx(idx));
+      else if(vibeMeta[idx])runVibePattern(vibeMeta[idx].steps);
+    }
+  }
   if(st.muted||st.vol<=0)return;
   const minAG=(trackNum===4)?45:12;
   if(isShortTick&&now-lastTickAudioTime<minAG)return;
   lastTickAudioTime=now;
   const sl=sfxMeta[idx]; if(!sl)return;
-  if(sl.mode===1&&wavClips[idx])playAudioBufferGain(wavClips[idx]);
-  else playStepsBrowser(sl.steps);
+  if(sl.mode===1&&wavClips[idx])playAudioBufferGain(wavClips[idx]); else playStepsBrowser(sl.steps);
 }
 
 // ================= SMARTSCRIPT & INPUT =================
-function parseScriptMeta(src,idx,resetVal=true){
-  let name='CODE PILL',partner=255;
-  src.split('\n').forEach(raw=>{
-    const l=raw.trim();
-    if(l.startsWith('@name '))name=l.slice(6).trim().slice(0,12);
-    else if(l.startsWith('@pair '))partner=Math.max(0,Math.min(255,parseInt(l.slice(6))||255));
-    else if(resetVal&&l.startsWith('@wheel VAL ')){const p=l.slice(11).split(/\s+/);st.sVals[idx]=parseInt(p[0])||1;st.sRuns[idx]=false;}
-    else if(resetVal&&l.startsWith('@wheel MIN ')){const p=l.slice(11).split(/\s+/);st.sVals[idx]=(parseInt(p[0])||1)*60;st.sRuns[idx]=false;}
-  });
-  return {name,partner};
-}
-function handleCodePillInput(idx,kind,dir){
-  const cp=uCodePills[idx]; if(!cp)return; let handled=false;
-  cp.code.split('\n').forEach(raw=>{
-    const l=raw.trim();
-    if(kind===0&&l.startsWith('@wheel ')){const r=l.slice(7);if(r.startsWith('VAL ')){const p=r.slice(4).split(/\s+/);st.sVals[idx]=Math.max(+p[0],Math.min(+p[1],(st.sVals[idx]||0)+dir));handled=true;}else if(r.startsWith('MIN ')&&!st.sRuns[idx]){const p=r.slice(4).split(/\s+/);st.sVals[idx]=Math.max(+p[0],Math.min(+p[1],Math.floor((st.sVals[idx]||60)/60)+dir))*60;handled=true;}}
-    else if(kind===1&&l.startsWith('@click ')){const r=l.slice(7);if(r==='TOGGLE'){st.sRuns[idx]=!st.sRuns[idx];handled=true;}else if(r.startsWith('INC ')){const p=r.slice(4).split(/\s+/);st.sVals[idx]=(st.sVals[idx]<+p[1])?st.sVals[idx]+1:+p[0];handled=true;}else if(r.startsWith('RANDOM ')){const p=r.slice(7).split(/\s+/);st.sVals[idx]=Math.floor(Math.random()*(+p[1]-+p[0]+1))+ +p[0];handled=true;}}
-  });
-  if(kind===0&&!handled)st.theme=(st.theme+dir+5)%5;
-  if(kind===2)parseScriptMeta(cp.code,idx,true);
-}
-function tickCodePills(){
-  uCodePills.forEach((cp,idx)=>{
-    if(!st.sRuns[idx])return;
-    cp.code.split('\n').forEach(raw=>{
-      const l=raw.trim();
-      if(l.startsWith('@tick TIMER')){const snd=l.length>12?parseInt(l.slice(12)):3;if(st.sVals[idx]>0){st.sVals[idx]--;if(st.sVals[idx]===0){st.sRuns[idx]=false;if(snd>0)playSimSound(snd);}}}
-      else if(l.startsWith('@tick COUNTUP'))st.sVals[idx]++;
-    });
-  });
-}
+function parseScriptMeta(src,idx,resetVal=true){let name='CODE PILL',partner=255;src.split('\n').forEach(raw=>{const l=raw.trim();if(l.startsWith('@name '))name=l.slice(6).trim().slice(0,12);else if(l.startsWith('@pair '))partner=Math.max(0,Math.min(255,parseInt(l.slice(6))||255));else if(resetVal&&l.startsWith('@wheel VAL ')){const p=l.slice(11).split(/\s+/);st.sVals[idx]=parseInt(p[0])||1;st.sRuns[idx]=false;}else if(resetVal&&l.startsWith('@wheel MIN ')){const p=l.slice(11).split(/\s+/);st.sVals[idx]=(parseInt(p[0])||1)*60;st.sRuns[idx]=false;}});return {name,partner};}
+function handleCodePillInput(idx,kind,dir){const cp=uCodePills[idx];if(!cp)return;let handled=false;cp.code.split('\n').forEach(raw=>{const l=raw.trim();if(kind===0&&l.startsWith('@wheel ')){const r=l.slice(7);if(r.startsWith('VAL ')){const p=r.slice(4).split(/\s+/);st.sVals[idx]=Math.max(+p[0],Math.min(+p[1],(st.sVals[idx]||0)+dir));handled=true;}else if(r.startsWith('MIN ')&&!st.sRuns[idx]){const p=r.slice(4).split(/\s+/);st.sVals[idx]=Math.max(+p[0],Math.min(+p[1],Math.floor((st.sVals[idx]||60)/60)+dir))*60;handled=true;}}else if(kind===1&&l.startsWith('@click ')){const r=l.slice(7);if(r==='TOGGLE'){st.sRuns[idx]=!st.sRuns[idx];handled=true;}else if(r.startsWith('INC ')){const p=r.slice(4).split(/\s+/);st.sVals[idx]=(st.sVals[idx]<+p[1])?st.sVals[idx]+1:+p[0];handled=true;}else if(r.startsWith('RANDOM ')){const p=r.slice(7).split(/\s+/);st.sVals[idx]=Math.floor(Math.random()*(+p[1]-+p[0]+1))+ +p[0];handled=true;}}});if(kind===0&&!handled)st.theme=(st.theme+dir+5)%5;if(kind===2)parseScriptMeta(cp.code,idx,true);}
+function tickCodePills(){uCodePills.forEach((cp,idx)=>{if(!st.sRuns[idx])return;cp.code.split('\n').forEach(raw=>{const l=raw.trim();if(l.startsWith('@tick TIMER')){const snd=l.length>12?parseInt(l.slice(12)):3;if(st.sVals[idx]>0){st.sVals[idx]--;if(st.sVals[idx]===0){st.sRuns[idx]=false;if(snd>0)playSimSound(snd);}}}else if(l.startsWith('@tick COUNTUP'))st.sVals[idx]++;});});}
 
 function simWheelTurn(dir){
   if(!st.on)return; playSimSound(1,true);
   const p=st.uLay[st.ori];
+  if(p>=27&&p<=32){st.petYaw=(st.petYaw||0)+dir*0.35;st.petHappy=Math.min(1,(st.petHappy||0)+0.25);saveSim();renderAll();return;}
   if(p===3){if(!st.pomoRun){if(!st.pomoBreak){st.pomoMin=Math.max(1,Math.min(60,st.pomoMin+dir));st.pomoSec=st.pomoMin*60;}else{st.pomoBreakMin=Math.max(1,Math.min(30,st.pomoBreakMin+dir));st.pomoSec=st.pomoBreakMin*60;}}else st.theme=(st.theme+dir+5)%5;}
   else if(p===5&&!st.chessRun&&!st.chessUp){st.chessMin=Math.max(1,Math.min(60,st.chessMin+dir));st.chessW=st.chessB=st.chessMin*60;}
   else if(p===6&&!st.eggRun){st.eggMin=Math.max(1,Math.min(90,st.eggMin+dir));st.eggSec=st.eggMin*60;}
@@ -860,12 +908,11 @@ function simWheelClick(){
   if(!st.on){st.on=true;playSimSound(2);saveSim();renderAll();return;}
   playSimSound(2);
   const p=st.uLay[st.ori];
-  if(p<=2||p>=24)st.theme=(st.theme+1)%5;
-  else if(p===3)st.pomoRun=!st.pomoRun;
-  else if(p===4)st.swRun=!st.swRun;
+  if(p>=27&&p<=32){st.petSleep=false;st.petHappy=1.0;saveSim();renderAll();return;}
+  if(p<=2||(p>=24&&p<=26))st.theme=(st.theme+1)%5;
+  else if(p===3)st.pomoRun=!st.pomoRun; else if(p===4)st.swRun=!st.swRun;
   else if(p===5){if(st.chessUp){st.chessUp=false;st.chessW=st.chessB=st.chessMin*60;st.chessTurn=0;}else if(!st.chessRun)st.chessRun=true;else st.chessTurn=1-st.chessTurn;}
-  else if(p===6)st.eggRun=!st.eggRun;
-  else if(p===7){st.breathRun=!st.breathRun;if(!st.breathRun)st.breathTick=0;}
+  else if(p===6)st.eggRun=!st.eggRun; else if(p===7){st.breathRun=!st.breathRun;if(!st.breathRun)st.breathTick=0;}
   else if(p>=8&&p<14&&customApps[p-8]){const ci=p-8,ca=customApps[ci];if(ca.type===0)st.cRuns[ci]=!st.cRuns[ci];else{st.cVals[ci]=(st.cVals[ci]<ca.target)?st.cVals[ci]+1:0;if(st.cVals[ci]===ca.target)playSimSound(3);}}
   else if(p>=14&&p<18&&uCodePills[p-14])handleCodePillInput(p-14,1,0);
   saveSim(); renderAll();
@@ -873,13 +920,14 @@ function simWheelClick(){
 function simWheelHold(){
   playSimSound(2);
   const p=st.uLay[st.ori];
+  if(p>=27&&p<=32&&!st.petSleep&&st.on){st.petSleep=true;saveSim();renderAll();return;}
   if(p===3&&(st.pomoRun||st.pomoBreak)){st.pomoRun=false;st.pomoBreak=false;st.pomoSec=st.pomoMin*60;}
   else if(p===4&&(st.swRun||st.swSec>0)){st.swRun=false;st.swSec=0;}
   else if(p===5&&(st.chessRun||st.chessW!==st.chessMin*60||st.chessB!==st.chessMin*60)){st.chessRun=false;st.chessUp=false;st.chessW=st.chessB=st.chessMin*60;st.chessTurn=0;}
   else if(p===6&&(st.eggRun||st.eggSec!==st.eggMin*60)){st.eggRun=false;st.eggSec=st.eggMin*60;}
   else if(p>=8&&p<14&&customApps[p-8]&&(st.cRuns[p-8]||(customApps[p-8].type===1&&st.cVals[p-8]>0))){const ci=p-8;st.cRuns[ci]=false;st.cVals[ci]=customApps[ci].type===0?customApps[ci].target*60:0;}
   else if(p>=14&&p<18&&uCodePills[p-14]&&st.sRuns[p-14])handleCodePillInput(p-14,2,0);
-  else st.on=!st.on;
+  else{st.on=!st.on;if(st.on)st.petSleep=false;}
   saveSim(); renderAll();
 }
 
@@ -888,17 +936,7 @@ function triggerAction(act){if(simMode){if(act==='left')simWheelTurn(-1);else if
 let throttleTimers={};
 function sendCmdThrottled(key,act,ms=75){clearTimeout(throttleTimers[key]);throttleTimers[key]=setTimeout(()=>sendCmd(act),ms);}
 
-function onSimTilt(val){
-  if(!simMode)return;
-  const a=parseInt(val); st.angle=a;
-  document.getElementById('tiltTxt').textContent=a+'°';
-  document.getElementById('clockBody').style.transform=`rotate(${a}deg)`;
-  if(Math.abs(a-lastTiltSoundAngle)>=15){lastTiltSoundAngle=a;playSimSound(4,true);}
-  let z=st.ori;
-  if(a<-48)z=1; else if(a>-40&&a<40)z=0; else if(a>48)z=2;
-  if(z!==st.ori){st.ori=z;syncUIFromState();saveSim();renderAll();}
-  else document.getElementById('stateBadge').textContent=['UPRIGHT','LEFT SIDE','RIGHT SIDE'][st.ori]+' ('+a+'°)';
-}
+function onSimTilt(val){if(!simMode)return;const a=parseInt(val);st.angle=a;document.getElementById('tiltTxt').textContent=a+'°';document.getElementById('clockBody').style.transform=`rotate(${a}deg)`;if(Math.abs(a-lastTiltSoundAngle)>=15){lastTiltSoundAngle=a;playSimSound(4,true);}let z=st.ori;if(a<-48)z=1;else if(a>-40&&a<40)z=0;else if(a>48)z=2;if(z!==st.ori){st.ori=z;syncUIFromState();saveSim();renderAll();}else document.getElementById('stateBadge').textContent=['UPRIGHT','LEFT SIDE','RIGHT SIDE'][st.ori]+' ('+a+'°)';}
 function onSimLdr(val){if(!simMode)return;st.ldr=parseInt(val);document.getElementById('ldrValTxt').textContent=st.ldr;if(st.auto){st.bright=Math.max(8,Math.min(100,Math.round(8+((st.ldr-1500)/(3400-1500))*92)));syncUIFromState();renderAll();}}
 function toggleAutoBright(){if(simMode){st.auto=!st.auto;if(st.auto)onSimLdr(st.ldr);else{st.bright=100;syncUIFromState();renderAll();}saveSim();}else sendCmd('autobright');}
 function onBrightnessInput(v){if(simMode){st.auto=false;st.bright=parseInt(v);syncUIFromState();saveSim();renderAll();}else sendCmdThrottled('bright','bright&val='+v);}
@@ -917,20 +955,16 @@ function syncUIFromState(){
   document.getElementById('clockBody').style.transform='rotate('+st.angle+'deg)';
   [0,1,2].forEach(i=>document.getElementById('ori'+i).classList.toggle('active',i===st.ori));
   document.getElementById('stateBadge').textContent=['UPRIGHT','LEFT SIDE','RIGHT SIDE'][st.ori]+' ('+st.angle+'°)';
-  document.getElementById('tiltSlider').value=st.angle;
-  document.getElementById('tiltTxt').textContent=st.angle+'°';
+  document.getElementById('tiltSlider').value=st.angle; document.getElementById('tiltTxt').textContent=st.angle+'°';
   document.getElementById('muteBtn').textContent=st.muted?'Sound: OFF':'Sound: ON';
   document.getElementById('autoBtn').classList.toggle('active',st.auto);
-  document.getElementById('brightTxt').textContent=st.bright+'%';
-  document.getElementById('ldrSlider').value=st.bright;
-  document.getElementById('ldrEnvSlider').value=st.ldr;
-  document.getElementById('ldrValTxt').textContent=st.ldr;
-  document.getElementById('volSlider').value=st.vol;
-  document.getElementById('volTxt').textContent=st.vol+'%';
-  document.getElementById('vibeBtn').textContent=st.vibeOn?'Vibe: ON':'Vibe: OFF';
-  document.getElementById('vibeBtn').classList.toggle('active',st.vibeOn);
-  document.getElementById('vibeSlider').value=st.vibeStr;
-  document.getElementById('vibeTxt').textContent=st.vibeStr+'%';
+  document.getElementById('brightTxt').textContent=st.bright+'%'; document.getElementById('ldrSlider').value=st.bright;
+  document.getElementById('ldrEnvSlider').value=st.ldr; document.getElementById('ldrValTxt').textContent=st.ldr;
+  document.getElementById('volSlider').value=st.vol; document.getElementById('volTxt').textContent=st.vol+'%';
+  document.getElementById('vibeBtn').textContent=st.vibeOn?'Vibe: ON':'Vibe: OFF'; document.getElementById('vibeBtn').classList.toggle('active',st.vibeOn);
+  document.getElementById('vibeSlider').value=st.vibeStr; document.getElementById('vibeTxt').textContent=st.vibeStr+'%';
+  const ab=document.getElementById('vibeAutoBtn');
+  if(ab){ab.textContent='Auto-Link Audio → Vibe: '+(st.vibeAuto?'ON':'OFF');ab.classList.toggle('active',!!st.vibeAuto);}
   document.getElementById('ldrHint').textContent='LDR Raw: '+st.ldr+' | Hold Button + Spin Wheel for Volume';
 }
 
@@ -943,11 +977,7 @@ function onZoneUp(){if(!isPressed)return;isPressed=false;clearTimeout(pressTimer
 wheelZone.addEventListener('mousedown',onZoneDown);window.addEventListener('mousemove',onZoneMove);window.addEventListener('mouseup',onZoneUp);
 wheelZone.addEventListener('touchstart',onZoneDown,{passive:false});window.addEventListener('touchmove',onZoneMove,{passive:false});window.addEventListener('touchend',onZoneUp);
 let wheelLock=0;
-document.getElementById('clockStage').addEventListener('wheel',(e)=>{
-  e.preventDefault();ensureAudio();const n=Date.now();if(n-wheelLock<65)return;wheelLock=n;const dir=e.deltaY>0?1:-1;
-  if(isPressed||e.shiftKey){volAdjusted=true;clearTimeout(pressTimer);if(st)onVolumeInput(Math.max(0,Math.min(100,st.vol-dir*10)));}
-  else triggerAction(dir>0?'right':'left');
-},{passive:false});
+document.getElementById('clockStage').addEventListener('wheel',(e)=>{e.preventDefault();ensureAudio();const n=Date.now();if(n-wheelLock<65)return;wheelLock=n;const dir=e.deltaY>0?1:-1;if(isPressed||e.shiftKey){volAdjusted=true;clearTimeout(pressTimer);if(st)onVolumeInput(Math.max(0,Math.min(100,st.vol-dir*10)));}else triggerAction(dir>0?'right':'left');},{passive:false});
 
 // ================= TABS & STUDIO LOADING =================
 function showTab(idx){
@@ -957,7 +987,7 @@ function showTab(idx){
 }
 function loadStudio(){
   if(simMode){
-    refreshCodeList(); refreshAnimList(); refreshCustomAppList(); refreshPhotoList();
+    refreshCodeList(); refreshAnimList(); refreshCustomAppList(); refreshPhotoList(); refreshPetList();
     renderPillTrays(); updatePartnerDropdown(255);
     renderSfxSlotCards(); if(!sfxEditSteps.length)selectSfxSlot(selSfxSlot);
     renderVibeSlotCards(); if(!vibeEditSteps.length)selectVibeSlot(selVibeSlot);
@@ -967,25 +997,23 @@ function loadStudio(){
   fetch(apiUrl('/get_studio')).then(r=>r.json()).then(d=>{
     customApps=d.apps||[]; savedAnims=d.anims||[]; uCodePills=d.uScripts||[]; lCodePills=d.lScripts||[];
     sfxMeta=d.sfx||[]; vibeMeta=d.vibe||[];
-    if(d.photos){
-      photoMeta=d.photos;
-      photoMeta.forEach((pm,i)=>{
-        if(pm.valid&&!photoImgCache[i]){const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{photoImgCache[i]=im;renderAll();};im.src=apiUrl('/get_photo?val='+i+'&t='+Date.now());}
-      });
-    }
-    if(d.cal)calCfg=d.cal;
+    if(st&&d.vibeAutoSync!==undefined)st.vibeAuto=d.vibeAutoSync;
+    if(d.photos){photoMeta=d.photos;photoMeta.forEach((pm,i)=>{if(pm.valid&&!photoImgCache[i]){const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{photoImgCache[i]=im;renderAll();};im.src=apiUrl('/get_photo?scr=u&val='+i+'&t='+Date.now());}});}
+    if(d.lPhotos){lPhotoMeta=d.lPhotos;lPhotoMeta.forEach((pm,i)=>{if(pm.valid&&!lPhotoImgCache[i]){const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{lPhotoImgCache[i]=im;renderAll();};im.src=apiUrl('/get_photo?scr=l&val='+i+'&t='+Date.now());}});}
+    if(d.pets)customPetMeta=d.pets;
+    if(d.cal)calCfg=d.cal.map((c,i)=>Object.assign({geom:0,offX:0,offY:0},c));
     if(d.calPat!==undefined)calPat=d.calPat;
     if(d.calTgt!==undefined)calTgt=d.calTgt;
-    refreshCodeList(); refreshAnimList(); refreshCustomAppList(); refreshPhotoList();
+    refreshCodeList(); refreshAnimList(); refreshCustomAppList(); refreshPhotoList(); refreshPetList();
     renderPillTrays(); updatePartnerDropdown(255);
     renderSfxSlotCards(); if(sfxMeta[selSfxSlot]&&!sfxEditSteps.length)selectSfxSlot(selSfxSlot);
     renderVibeSlotCards(); if(vibeMeta[selVibeSlot]&&!vibeEditSteps.length)selectVibeSlot(selVibeSlot);
-    renderCalUI();
+    renderCalUI(); syncUIFromState();
     if(!animCache[0]&&savedAnims.length>0)fetchAnimIntoCache(0,false);
   });
 }
 
-// ================= SOUND & HAPTIC STUDIOS =================
+// ================= SOUND, HAPTIC & AUDIO-TO-VIBE STUDIOS =================
 const pianoRow=document.getElementById('pianoRow');
 PIANO_NOTES.forEach(([lbl,hz])=>{const k=document.createElement('button');k.className='piano-key'+(lbl.includes('b')?' sharp':'');k.textContent=lbl;k.onclick=()=>{if(hz>0)playToneBrowser(hz,0.12,0.08,'square');addSfxStep(hz,hz?120:0,hz?120:40);};pianoRow.appendChild(k);});
 const presetTray=document.getElementById('sfxPresetTray');
@@ -1017,199 +1045,190 @@ function renderVibeSteps(){const l=document.getElementById('vibeStepList');l.inn
 function testVibeOnMotor(){runVibePattern(vibeEditSteps);if(!simMode&&activeBaseUrl)fetch(apiUrl('/test_vibe'),{method:'POST',body:vibeEditSteps.map(s=>`${s[0]},${s[1]}`).join(';')});}
 function saveVibeToDevice(){const nm=(document.getElementById('vibeName').value.trim()||'CUSTOM VIBE').slice(0,14);if(simMode){vibeMeta[selVibeSlot]={name:nm,steps:vibeEditSteps.map(s=>[...s])};saveSim();renderVibeSlotCards();testVibeOnMotor();document.getElementById('vibeStatus').textContent='Saved!';setTimeout(()=>document.getElementById('vibeStatus').textContent='Ready',1400);}else if(activeBaseUrl){fetch(apiUrl('/save_vibe'),{method:'POST',body:`${selVibeSlot}|${nm}|`+vibeEditSteps.map(s=>`${s[0]},${s[1]}`).join(';')}).then(()=>{runVibePattern(vibeEditSteps);document.getElementById('vibeStatus').textContent='Saved!';setTimeout(()=>document.getElementById('vibeStatus').textContent='Ready',1500);loadStudio();});}}
 
-// ================= PHOTO UPLOADER (240x240 FLOYD-STEINBERG DITHER) =================
+function toggleVibeAutoLink(){
+  if(simMode){st.vibeAuto=!st.vibeAuto;syncUIFromState();saveSim();}
+  else sendCmd('vibeautolink');
+}
+function syncAudioToVibeSlot(slotIdx){
+  selVibeSlot=slotIdx;
+  if(simMode){
+    const derived=deriveVibeStepsFromSfx(slotIdx);
+    const nm=('A:'+(sfxMeta[slotIdx]?.name||'AUDIO')).slice(0,14);
+    vibeMeta[slotIdx]={name:nm,steps:derived};
+    document.getElementById('vibeName').value=nm;
+    vibeEditSteps=derived.map(s=>[...s]);
+    renderVibeSteps(); renderVibeSlotCards(); saveSim(); playSimSound(slotIdx+1,false);
+    document.getElementById('vibeStatus').textContent='Synced to Audio!'; document.getElementById('sfxStatus').textContent='Mirrored to Vibe!';
+    setTimeout(()=>{document.getElementById('vibeStatus').textContent='Ready';document.getElementById('sfxStatus').textContent='Ready';},1500);
+  }else if(activeBaseUrl){
+    fetch(apiUrl('/cmd?a=syncvibeslot&val='+slotIdx)).then(()=>{
+      loadStudio(); syncNow();
+      document.getElementById('vibeStatus').textContent='Synced to Audio!'; document.getElementById('sfxStatus').textContent='Mirrored to Vibe!';
+      setTimeout(()=>{document.getElementById('vibeStatus').textContent='Ready';document.getElementById('sfxStatus').textContent='Ready';},1500);
+    });
+  }
+}
+
+// ================= PHOTO UPLOADER (UPPER 240x240 & LOWER 128x160) =================
 function ditherTo565Canvas(ctx,W,H){
   const img=ctx.getImageData(0,0,W,H),d=img.data;
   const add=(idx,er,eg,eb,w)=>{if(idx<0||idx>=d.length)return;d[idx]=Math.max(0,Math.min(255,d[idx]+er*w));d[idx+1]=Math.max(0,Math.min(255,d[idx+1]+eg*w));d[idx+2]=Math.max(0,Math.min(255,d[idx+2]+eb*w));};
-  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
-    const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];
-    const nr=Math.min(255,Math.round(r/8)*8),ng=Math.min(255,Math.round(g/4)*4),nb=Math.min(255,Math.round(b/8)*8);
-    d[i]=nr;d[i+1]=ng;d[i+2]=nb;
-    const er=r-nr,eg=g-ng,eb=b-nb;
-    if(x+1<W)add(i+4,er,eg,eb,7/16);
-    if(y+1<H){if(x>0)add(i+(W-1)*4,er,eg,eb,3/16);add(i+W*4,er,eg,eb,5/16);if(x+1<W)add(i+(W+1)*4,er,eg,eb,1/16);}
-  }
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2];const nr=Math.min(255,Math.round(r/8)*8),ng=Math.min(255,Math.round(g/4)*4),nb=Math.min(255,Math.round(b/8)*8);d[i]=nr;d[i+1]=ng;d[i+2]=nb;const er=r-nr,eg=g-ng,eb=b-nb;if(x+1<W)add(i+4,er,eg,eb,7/16);if(y+1<H){if(x>0)add(i+(W-1)*4,er,eg,eb,3/16);add(i+W*4,er,eg,eb,5/16);if(x+1<W)add(i+(W+1)*4,er,eg,eb,1/16);}}
   ctx.putImageData(img,0,0);
 }
-function drawScaledSquare(img,cvs,doDither,doRoundMask){
-  const ctx=cvs.getContext('2d'); ctx.fillStyle='#000'; ctx.fillRect(0,0,240,240);
-  const sc=Math.max(240/img.width,240/img.height), dw=img.width*sc, dh=img.height*sc;
-  ctx.drawImage(img,(240-dw)/2,(240-dh)/2,dw,dh);
-  if(doDither)ditherTo565Canvas(ctx,240,240);
-  if(doRoundMask){
-    const grad=ctx.createRadialGradient(120,120,98,120,120,120);
-    grad.addColorStop(0,'rgba(0,0,0,0)'); grad.addColorStop(1,'rgba(0,0,0,1)');
-    ctx.fillStyle=grad; ctx.fillRect(0,0,240,240);
-  }
+function drawScaledRect(img,cvs,W,H,doDither,doRoundMask){
+  cvs.width=W; cvs.height=H;
+  const ctx=cvs.getContext('2d'); ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  const sc=Math.max(W/img.width,H/img.height), dw=img.width*sc, dh=img.height*sc;
+  ctx.drawImage(img,(W-dw)/2,(H-dh)/2,dw,dh);
+  if(doDither)ditherTo565Canvas(ctx,W,H);
+  if(doRoundMask&&W===H){const grad=ctx.createRadialGradient(W/2,H/2,W*0.41,W/2,H/2,W/2);grad.addColorStop(0,'rgba(0,0,0,0)');grad.addColorStop(1,'rgba(0,0,0,1)');ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);}
 }
-function loadPhotoPrep(inp){
-  const f=inp.files[0];if(!f)return;
-  const img=new Image();
-  img.onload=()=>{prepRawImg=img;renderPhotoPrep();};
-  img.src=URL.createObjectURL(f); inp.value='';
-}
+function loadPhotoPrep(inp){const f=inp.files[0];if(!f)return;const img=new Image();img.onload=()=>{prepRawImg=img;renderPhotoPrep();};img.src=URL.createObjectURL(f);inp.value='';}
 function renderPhotoPrep(){
-  if(!prepRawImg)return;
-  drawScaledSquare(prepRawImg,document.getElementById('photoPrepCanvas'),document.getElementById('chkDither').checked,document.getElementById('chkRoundMask').checked);
+  const cvs=document.getElementById('photoPrepCanvas'), isU=(studioScr==='u');
+  const W=isU?240:128, H=isU?240:160;
+  cvs.style.borderRadius=isU?'50%':'10px';
+  cvs.style.width=isU?'136px':'104px'; cvs.style.height=isU?'136px':'130px';
+  document.getElementById('lblRoundMask').style.display=isU?'flex':'none';
+  if(!prepRawImg){cvs.width=W;cvs.height=H;const ctx=cvs.getContext('2d');ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);return;}
+  drawScaledRect(prepRawImg,cvs,W,H,document.getElementById('chkDither').checked,isU&&document.getElementById('chkRoundMask').checked);
 }
-async function canvasToJpgHex(cvs){
-  const blob=await new Promise(res=>cvs.toBlob(res,'image/jpeg',0.86));
-  const buf=new Uint8Array(await blob.arrayBuffer());
-  let hex=''; for(let i=0;i<buf.length;i++)hex+=buf[i].toString(16).padStart(2,'0');
-  return {hex,bytes:buf.length,dataUrl:cvs.toDataURL('image/jpeg',0.86)};
-}
+async function canvasToJpgHex(cvs){const blob=await new Promise(res=>cvs.toBlob(res,'image/jpeg',0.86));const buf=new Uint8Array(await blob.arrayBuffer());let hex='';for(let i=0;i<buf.length;i++)hex+=buf[i].toString(16).padStart(2,'0');return {hex,bytes:buf.length,dataUrl:cvs.toDataURL('image/jpeg',0.86)};}
 async function savePhotoToDevice(){
   if(!prepRawImg){alert('Choose an image first');return;}
-  const slot=parseInt(document.getElementById('photoSlotSel').value);
-  const nm=(document.getElementById('photoNameIn').value.trim()||'ARTWORK').toUpperCase().slice(0,12);
-  const ptr=parseInt(document.getElementById('partnerSelect').value)||255;
-  const cvs=document.getElementById('photoPrepCanvas');
+  const slot=parseInt(document.getElementById('photoSlotSel').value),nm=(document.getElementById('photoNameIn').value.trim()||'ARTWORK').toUpperCase().slice(0,12),ptr=parseInt(document.getElementById('partnerSelect').value)||255,cvs=document.getElementById('photoPrepCanvas');
   const {hex,bytes,dataUrl}=await canvasToJpgHex(cvs);
   if(simMode){
-    photoMeta[slot]={name:nm,valid:1,partner:ptr,dataUrl};
-    const im=new Image(); im.onload=()=>{photoImgCache[slot]=im;renderAll();}; im.src=dataUrl;
-    playSimSound(2); saveSim(); refreshPhotoList(); renderPillTrays();
-    document.getElementById('photoMsg').textContent='Saved ('+Math.round(bytes/1024)+'KB)';
+    const arr=(studioScr==='u')?photoMeta:lPhotoMeta, cache=(studioScr==='u')?photoImgCache:lPhotoImgCache;
+    arr[slot]={name:nm,valid:1,partner:ptr,dataUrl}; const im=new Image(); im.onload=()=>{cache[slot]=im;renderAll();}; im.src=dataUrl;
+    playSimSound(2); saveSim(); refreshPhotoList(); renderPillTrays(); document.getElementById('photoMsg').textContent='Saved ('+Math.round(bytes/1024)+'KB)';
   }else if(activeBaseUrl){
     if(bytes>35000){document.getElementById('photoMsg').textContent='Too big (>35KB)';return;}
     document.getElementById('photoMsg').textContent='Uploading...';
-    fetch(apiUrl('/save_photo'),{method:'POST',body:`${slot}|${nm}|${ptr}|${hex}`}).then(()=>{
-      photoImgCache[slot]=null;
-      document.getElementById('photoMsg').textContent='Saved ('+Math.round(bytes/1024)+'KB)';
+    fetch(apiUrl('/save_photo'),{method:'POST',body:`${studioScr}|${slot}|${nm}|${ptr}|${hex}`}).then(()=>{
+      if(studioScr==='u')photoImgCache[slot]=null; else lPhotoImgCache[slot]=null;
+      document.getElementById('photoMsg').textContent='Saved ('+Math.round(bytes/1024)+'KB)'; loadStudio(); syncNow();
+    });
+  }
+}
+function delPhotoSlot(scr,i){
+  if(simMode){
+    const arr=(scr==='u')?photoMeta:lPhotoMeta, cache=(scr==='u')?photoImgCache:lPhotoImgCache;
+    arr[i]={name:'',valid:0,partner:255,dataUrl:''}; cache[i]=null;
+    for(let o=0;o<3;o++){if(scr==='u'&&st.uLay[o]===24+i)st.uLay[o]=0;else if(scr==='l'&&st.lLay[o]===18+i)st.lLay[o]=0;}
+    saveSim(); refreshPhotoList(); renderPillTrays(); renderAll();
+  }else if(activeBaseUrl){fetch(apiUrl(`/del_photo?scr=${scr}&val=${i}`)).then(()=>{if(scr==='u')photoImgCache[i]=null;else lPhotoImgCache[i]=null;loadStudio();syncNow();});}
+}
+function refreshPhotoList(){
+  const el=document.getElementById('savedPhotoList'), arr=(studioScr==='u')?photoMeta:lPhotoMeta, tag=(studioScr==='u')?'[240×240 UP]':'[128×160 LO]';
+  el.innerHTML=''; arr.forEach((p,i)=>{if(p.valid)el.innerHTML+=`<div class="saved-row"><span style="flex:1;color:#fda4af;font-weight:700">Slot ${i+1}: ${p.name} ${tag}</span><button class="del" onclick="delPhotoSlot('${studioScr}',${i})">X</button></div>`;});
+}
+
+// ================= CUSTOM PS1 .OBJ PET IMPORTER =================
+function loadPetTemplateIntoEditor(id){
+  const m=JSON.parse(JSON.stringify(buildBuiltinPetMesh(id)));
+  editorPetMesh=m;
+  document.getElementById('petNameIn').value=m.name;
+  document.getElementById('petMsg').textContent=`${m.verts.length}v / ${m.tris.length}t`;
+}
+function recolorCustomPet(){
+  if(!editorPetMesh)return;
+  editorPetMesh.pal[0]=hexTo565(document.getElementById('petBodyCol').value);
+  editorPetMesh.pal[1]=hexTo565(document.getElementById('petHeadCol').value);
+  editorPetMesh.pal[2]=hexTo565(document.getElementById('petTailCol').value);
+}
+function importObjPet(inp){
+  const f=inp.files[0]; if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    const lines=rd.result.split(/\r?\n/), rawV=[], rawF=[];
+    lines.forEach(raw=>{
+      const l=raw.trim();
+      if(l.startsWith('v ')){const p=l.split(/\s+/);if(p.length>=4)rawV.push([+p[1],+p[2],+p[3]]);}
+      else if(l.startsWith('f ')){
+        const pts=l.slice(2).trim().split(/\s+/).map(tok=>parseInt(tok.split('/')[0])-1).filter(n=>!isNaN(n)&&n>=0);
+        for(let i=1;i+1<pts.length;i++)rawF.push([pts[0],pts[i],pts[i+1]]);
+      }
+    });
+    if(rawV.length<3||rawF.length<1){alert('Invalid .OBJ');return;}
+    if(rawV.length>150||rawF.length>220){
+      document.getElementById('petMsg').textContent=`Clamped (${rawV.length}v/${rawF.length}t > 150v/220t)`;
+    }
+    let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9,minZ=1e9,maxZ=-1e9;
+    rawV.slice(0,150).forEach(([x,y,z])=>{minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);minZ=Math.min(minZ,z);maxZ=Math.max(maxZ,z);});
+    const cx=(minX+maxX)/2, cy=(minY+maxY)/2, cz=(minZ+maxZ)/2;
+    const span=Math.max(1e-5,maxX-minX,maxY-minY,maxZ-minZ), sc=110/span;
+    const verts=rawV.slice(0,150).map(([x,y,z])=>{
+      const nx=Math.max(-90,Math.min(90,Math.round((x-cx)*sc))), ny=Math.max(-90,Math.min(90,Math.round((y-cy)*sc))), nz=Math.max(-90,Math.min(90,Math.round((z-cz)*sc)));
+      const part=(ny>18)?1:((nz<-25)?2:((ny<-25)?3:0));
+      return [nx,ny,nz,part];
+    });
+    const tris=[];
+    rawF.slice(0,220).forEach(([a,b,c])=>{
+      if(a<verts.length&&b<verts.length&&c<verts.length){
+        const pt=verts[a][3]; const pal=(pt===1)?1:((pt===2)?2:0);
+        tris.push([a,b,c,pal]);
+      }
+    });
+    const pal=Array(16).fill(0);
+    pal[0]=hexTo565(document.getElementById('petBodyCol').value);
+    pal[1]=hexTo565(document.getElementById('petHeadCol').value);
+    pal[2]=hexTo565(document.getElementById('petTailCol').value);
+    editorPetMesh={name:f.name.replace(/\.obj$/i,'').toUpperCase().slice(0,12),pal,verts,tris};
+    document.getElementById('petNameIn').value=editorPetMesh.name;
+    document.getElementById('petMsg').textContent=`Loaded ${verts.length}v / ${tris.length}t`;
+  };
+  rd.readAsText(f); inp.value='';
+}
+function saveCustomPetToDevice(){
+  if(!editorPetMesh)loadPetTemplateIntoEditor(27);
+  const slot=parseInt(document.getElementById('petSlotSel').value);
+  const nm=(document.getElementById('petNameIn').value.trim()||'MY PET').toUpperCase().slice(0,12);
+  const ptr=parseInt(document.getElementById('partnerSelect').value)||21;
+  editorPetMesh.name=nm;
+  if(simMode){
+    customPetMeta[slot]={name:nm,valid:1,partner:ptr,mesh:JSON.parse(JSON.stringify(editorPetMesh))};
+    petMeshCache[30+slot]=customPetMeta[slot].mesh;
+    playSimSound(2); saveSim(); refreshPetList(); renderPillTrays();
+    document.getElementById('petMsg').textContent='Saved Pet #'+(slot+1);
+  }else if(activeBaseUrl){
+    const h2=v=>(v&255).toString(16).padStart(2,'0');
+    const palHex=editorPetMesh.pal.map(c=>c.toString(16).padStart(4,'0')).join('');
+    const vHex=editorPetMesh.verts.map(v=>h2(v[0])+h2(v[1])+h2(v[2])+h2(v[3])).join('');
+    const tHex=editorPetMesh.tris.map(t=>h2(t[0])+h2(t[1])+h2(t[2])+h2(t[3])).join('');
+    fetch(apiUrl('/save_pet'),{method:'POST',body:`${slot}|${nm}|${ptr}|${editorPetMesh.verts.length}|${editorPetMesh.tris.length}|${palHex}|${vHex}|${tHex}`}).then(()=>{
+      delete petMeshCache[30+slot];
+      document.getElementById('petMsg').textContent='Saved Pet #'+(slot+1);
       loadStudio(); syncNow();
     });
   }
 }
-function delPhotoSlot(i){
+function delPetSlot(i){
   if(simMode){
-    photoMeta[i]={name:'',valid:0,partner:255,dataUrl:''}; photoImgCache[i]=null;
-    for(let o=0;o<3;o++)if(st.uLay[o]===24+i)st.uLay[o]=0;
-    saveSim(); refreshPhotoList(); renderPillTrays(); renderAll();
-  }else if(activeBaseUrl){
-    fetch(apiUrl('/del_photo?val='+i)).then(()=>{photoImgCache[i]=null;loadStudio();syncNow();});
-  }
+    customPetMeta[i]={name:'',valid:0,partner:21,mesh:null}; delete petMeshCache[30+i];
+    for(let o=0;o<3;o++)if(st.uLay[o]===30+i)st.uLay[o]=0;
+    saveSim(); refreshPetList(); renderPillTrays(); renderAll();
+  }else if(activeBaseUrl){fetch(apiUrl('/del_pet?val='+i)).then(()=>{delete petMeshCache[30+i];loadStudio();syncNow();});}
 }
-function refreshPhotoList(){
-  const el=document.getElementById('savedPhotoList'); el.innerHTML='';
-  photoMeta.forEach((p,i)=>{if(p.valid)el.innerHTML+=`<div class="saved-row"><span style="flex:1;color:#fda4af;font-weight:700">Slot ${i+1}: ${p.name} [240×240]</span><button class="del" onclick="delPhotoSlot(${i})">X</button></div>`;});
+function refreshPetList(){
+  const el=document.getElementById('savedPetList'); el.innerHTML='';
+  customPetMeta.forEach((p,i)=>{if(p.valid)el.innerHTML+=`<div class="saved-row"><span style="flex:1;color:#fde047;font-weight:700">Slot ${i+1}: ${p.name} [PS1 3D]</span><button class="del" onclick="delPetSlot(${i})">X</button></div>`;});
 }
 
 // ================= CALIBRATION STUDIO =================
-function setCalEditScreen(s){
-  calEditScr=s; calTgt=s;
-  document.getElementById('calScr0').classList.toggle('active',s===0);
-  document.getElementById('calScr1').classList.toggle('active',s===1);
-  document.getElementById('calScr2').classList.remove('active');
-  document.getElementById('calEditTitle').textContent=s===0?'2. Calibrating: Upper Screen (ST7789)':'2. Calibrating: Lower Screen (ST7735S)';
-  renderCalUI();
-  if(!simMode&&calPat>0)sendCmd(`calmode&val=${calPat}&tgt=${calTgt}`);
-  renderAll();
-}
-function setCalTargetMode(t){
-  calTgt=t;
-  document.getElementById('calScr0').classList.toggle('active',t===0);
-  document.getElementById('calScr1').classList.toggle('active',t===1);
-  document.getElementById('calScr2').classList.toggle('active',t===2);
-  if(!simMode&&calPat>0)sendCmd(`calmode&val=${calPat}&tgt=${calTgt}`);
-  renderAll();
-}
-function setCalPattern(pat){
-  calPat=pat;
-  for(let i=0;i<=9;i++)document.getElementById('pat'+i).classList.toggle('active',i===pat);
-  document.getElementById('calStatus').textContent=pat===0?'Normal Clock':'Pattern #'+pat+' Active';
-  if(!simMode)sendCmd(`calmode&val=${pat}&tgt=${calTgt}`);
-  renderAll();
-}
-function renderCalUI(){
-  const c=calCfg[calEditScr];
-  document.getElementById('calInvBtn').textContent='Invert: '+(c.invert?'ON':'OFF');
-  document.getElementById('calInvBtn').classList.toggle('active',!!c.invert);
-  document.getElementById('calBgrBtn').textContent='Swap R/B (BGR): '+(c.bgr?'ON':'OFF');
-  document.getElementById('calBgrBtn').classList.toggle('active',!!c.bgr);
-  document.getElementById('calR').value=c.rGain; document.getElementById('calRTxt').textContent=c.rGain+'%';
-  document.getElementById('calG').value=c.gGain; document.getElementById('calGTxt').textContent=c.gGain+'%';
-  document.getElementById('calB').value=c.bGain; document.getElementById('calBTxt').textContent=c.bGain+'%';
-  document.getElementById('calGam').value=c.gamma100; document.getElementById('calGamTxt').textContent=(c.gamma100/100).toFixed(2);
-  document.getElementById('calLift').value=c.blackLift; document.getElementById('calLiftTxt').textContent=c.blackLift;
-  document.getElementById('calSat').value=c.sat; document.getElementById('calSatTxt').textContent=c.sat+'%';
-  document.getElementById('calVcom').value=(c.vcom===255)?32:c.vcom; document.getElementById('calVcomTxt').textContent=(c.vcom===255)?'Def':c.vcom;
-  document.getElementById('calHwGam').value=String(c.gammaPreset);
-  for(let i=0;i<=9;i++)document.getElementById('pat'+i).classList.toggle('active',i===calPat);
-}
-function pushCalLive(saveFlag=0){
-  const c=calCfg[calEditScr];
-  if(simMode){saveSim();renderAll();return;}
-  if(!activeBaseUrl)return;
-  const body=`${calEditScr}|${c.invert}|${c.bgr}|${c.vcom}|${c.gammaPreset}|${c.rGain}|${c.gGain}|${c.bGain}|${c.gamma100}|${c.blackLift}|${c.sat}|${saveFlag}`;
-  fetch(apiUrl('/set_cal'),{method:'POST',body});
-}
-function toggleCalFlag(key){
-  calCfg[calEditScr][key]=calCfg[calEditScr][key]?0:1;
-  renderCalUI(); pushCalLive(0); renderAll();
-}
-function onCalSlider(key,val){
-  calCfg[calEditScr][key]=parseInt(val);
-  renderCalUI();
-  clearTimeout(throttleTimers.cal);
-  throttleTimers.cal=setTimeout(()=>pushCalLive(0),70);
-  renderAll();
-}
-function applyCalPreset(kind){
-  const c=calCfg[calEditScr];
-  if(kind==='smoked'){c.rGain=105;c.gGain=100;c.bGain=92;c.gamma100=85;c.blackLift=10;c.sat=105;}
-  else if(kind==='diffuser'){c.rGain=102;c.gGain=100;c.bGain=98;c.gamma100=112;c.blackLift=0;c.sat=130;}
-  else if(kind==='warm'){c.rGain=112;c.gGain=98;c.bGain=80;c.gamma100=100;c.blackLift=0;c.sat=105;}
-  renderCalUI(); pushCalLive(0); renderAll();
-}
-function resetCalScreen(){
-  calCfg[calEditScr]={invert:calEditScr===0?1:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100};
-  renderCalUI();
-  if(simMode){saveSim();renderAll();}
-  else sendCmd('calreset&scr='+calEditScr);
-}
-function saveCalToDevice(){
-  pushCalLive(1);
-  document.getElementById('calStatus').textContent='Saved to Memory!';
-  setTimeout(()=>document.getElementById('calStatus').textContent=calPat===0?'Normal Clock':'Pattern #'+calPat+' Active',1500);
-}
-async function uploadCalTestImage(inp){
-  const f=inp.files[0];if(!f)return;
-  const img=new Image();
-  img.onload=async ()=>{
-    const cvs=document.createElement('canvas'); cvs.width=240; cvs.height=240;
-    drawScaledSquare(img,cvs,true,false);
-    const {hex,bytes,dataUrl}=await canvasToJpgHex(cvs);
-    const im=new Image(); im.onload=()=>{calImgObj=im;calPat=9;renderCalUI();renderAll();}; im.src=dataUrl;
-    if(simMode){calPat=9;saveSim();}
-    else if(activeBaseUrl&&bytes<=35000){fetch(apiUrl('/save_cal_img'),{method:'POST',body:hex}).then(()=>{calPat=9;renderCalUI();});}
-  };
-  img.src=URL.createObjectURL(f); inp.value='';
-}
-
-function applyCanvasCalibration(cvs,scr){
-  const c=calCfg[scr], defInv=(scr===0?1:0);
-  if(c.bgr===0&&c.rGain===100&&c.gGain===100&&c.bGain===100&&c.gamma100===100&&c.blackLift===0&&c.sat===100&&c.invert===defInv)return;
-  const ctx=cvs.getContext('2d'), img=ctx.getImageData(0,0,cvs.width,cvs.height), d=img.data;
-  const gm=c.gamma100/100, lift=c.blackLift, rg=c.rGain/100, gg=c.gGain/100, bg=c.bGain/100, sat=c.sat/100, flipInv=(c.invert!==defInv);
-  for(let i=0;i<d.length;i+=4){
-    let r=d[i], g=d[i+1], b=d[i+2];
-    if(r>0||g>0||b>0){
-      r=Math.min(255,(lift+(255-lift)*Math.pow(r/255,gm))*rg);
-      g=Math.min(255,(lift+(255-lift)*Math.pow(g/255,gm))*gg);
-      b=Math.min(255,(lift+(255-lift)*Math.pow(b/255,gm))*bg);
-      if(c.sat!==100){
-        const l=0.299*r+0.587*g+0.114*b;
-        r=Math.max(0,Math.min(255,l+(r-l)*sat));
-        g=Math.max(0,Math.min(255,l+(g-l)*sat));
-        b=Math.max(0,Math.min(255,l+(b-l)*sat));
-      }
-      if(c.bgr){const t=r;r=b;b=t;}
-    }
-    if(flipInv){r=255-r;g=255-g;b=255-b;}
-    d[i]=r; d[i+1]=g; d[i+2]=b;
-  }
-  ctx.putImageData(img,0,0);
-}
+function setCalEditScreen(s){calEditScr=s;calTgt=s;document.getElementById('calScr0').classList.toggle('active',s===0);document.getElementById('calScr1').classList.toggle('active',s===1);document.getElementById('calScr2').classList.remove('active');document.getElementById('calEditTitle').textContent=s===0?'2. Calibrating: Upper Screen (ST7789)':'2. Calibrating: Lower Screen (ST7735S)';document.getElementById('calGeomRow').style.display=(s===1)?'flex':'none';renderCalUI();if(!simMode&&calPat>0)sendCmd(`calmode&val=${calPat}&tgt=${calTgt}`);renderAll();}
+function setCalTargetMode(t){calTgt=t;document.getElementById('calScr0').classList.toggle('active',t===0);document.getElementById('calScr1').classList.toggle('active',t===1);document.getElementById('calScr2').classList.toggle('active',t===2);if(!simMode&&calPat>0)sendCmd(`calmode&val=${calPat}&tgt=${calTgt}`);renderAll();}
+function setCalPattern(pat){calPat=pat;for(let i=0;i<=9;i++)document.getElementById('pat'+i).classList.toggle('active',i===pat);document.getElementById('calStatus').textContent=pat===0?'Normal Clock':'Pattern #'+pat+' Active';if(!simMode)sendCmd(`calmode&val=${pat}&tgt=${calTgt}`);renderAll();}
+function renderCalUI(){const c=calCfg[calEditScr];document.getElementById('calGeomRow').style.display=(calEditScr===1)?'flex':'none';document.getElementById('calGeomSel').value=String(c.geom||0);document.getElementById('calOffX').value=c.offX||0;document.getElementById('calOffXTxt').textContent=(c.offX||0)+'px';document.getElementById('calOffY').value=c.offY||0;document.getElementById('calOffYTxt').textContent=(c.offY||0)+'px';document.getElementById('calInvBtn').textContent='Invert: '+(c.invert?'ON':'OFF');document.getElementById('calInvBtn').classList.toggle('active',!!c.invert);document.getElementById('calBgrBtn').textContent='Swap R/B (BGR): '+(c.bgr?'ON':'OFF');document.getElementById('calBgrBtn').classList.toggle('active',!!c.bgr);document.getElementById('calR').value=c.rGain;document.getElementById('calRTxt').textContent=c.rGain+'%';document.getElementById('calG').value=c.gGain;document.getElementById('calGTxt').textContent=c.gGain+'%';document.getElementById('calB').value=c.bGain;document.getElementById('calBTxt').textContent=c.bGain+'%';document.getElementById('calGam').value=c.gamma100;document.getElementById('calGamTxt').textContent=(c.gamma100/100).toFixed(2);document.getElementById('calLift').value=c.blackLift;document.getElementById('calLiftTxt').textContent=c.blackLift;document.getElementById('calSat').value=c.sat;document.getElementById('calSatTxt').textContent=c.sat+'%';document.getElementById('calVcom').value=(c.vcom===255)?32:c.vcom;document.getElementById('calVcomTxt').textContent=(c.vcom===255)?'Def':c.vcom;document.getElementById('calHwGam').value=String(c.gammaPreset);for(let i=0;i<=9;i++)document.getElementById('pat'+i).classList.toggle('active',i===calPat);}
+function pushCalLive(saveFlag=0){const c=calCfg[calEditScr];if(simMode){saveSim();renderAll();return;}if(!activeBaseUrl)return;const body=`${calEditScr}|${c.invert}|${c.bgr}|${c.vcom}|${c.gammaPreset}|${c.rGain}|${c.gGain}|${c.bGain}|${c.gamma100}|${c.blackLift}|${c.sat}|${c.geom||0}|${c.offX||0}|${c.offY||0}|${saveFlag}`;fetch(apiUrl('/set_cal'),{method:'POST',body});}
+function toggleCalFlag(key){calCfg[calEditScr][key]=calCfg[calEditScr][key]?0:1;renderCalUI();pushCalLive(0);renderAll();}
+function onCalSlider(key,val){calCfg[calEditScr][key]=parseInt(val);renderCalUI();clearTimeout(throttleTimers.cal);throttleTimers.cal=setTimeout(()=>pushCalLive(0),70);renderAll();}
+function applyCalPreset(kind){const c=calCfg[calEditScr];if(kind==='smoked'){c.rGain=105;c.gGain=100;c.bGain=92;c.gamma100=85;c.blackLift=10;c.sat=105;}else if(kind==='diffuser'){c.rGain=102;c.gGain=100;c.bGain=98;c.gamma100=112;c.blackLift=0;c.sat=130;}else if(kind==='warm'){c.rGain=112;c.gGain=98;c.bGain=80;c.gamma100=100;c.blackLift=0;c.sat=105;}renderCalUI();pushCalLive(0);renderAll();}
+function resetCalScreen(){calCfg[calEditScr]={invert:calEditScr===0?1:0,bgr:0,vcom:255,gammaPreset:0,rGain:100,gGain:100,bGain:100,gamma100:100,blackLift:0,sat:100,geom:0,offX:0,offY:0};renderCalUI();if(simMode){saveSim();renderAll();}else sendCmd('calreset&scr='+calEditScr);}
+function saveCalToDevice(){pushCalLive(1);document.getElementById('calStatus').textContent='Saved to Memory!';setTimeout(()=>document.getElementById('calStatus').textContent=calPat===0?'Normal Clock':'Pattern #'+calPat+' Active',1500);}
+async function uploadCalTestImage(inp){const f=inp.files[0];if(!f)return;const img=new Image();img.onload=async ()=>{const cvs=document.createElement('canvas');drawScaledRect(img,cvs,240,240,true,false);const {hex,bytes,dataUrl}=await canvasToJpgHex(cvs);const im=new Image();im.onload=()=>{calImgObj=im;calPat=9;renderCalUI();renderAll();};im.src=dataUrl;if(simMode){calPat=9;saveSim();}else if(activeBaseUrl&&bytes<=35000){fetch(apiUrl('/save_cal_img'),{method:'POST',body:hex}).then(()=>{calPat=9;renderCalUI();});}};img.src=URL.createObjectURL(f);inp.value='';}
+function applyCanvasCalibration(cvs,scr){const c=calCfg[scr],defInv=(scr===0?1:0);if(c.bgr===0&&c.rGain===100&&c.gGain===100&&c.bGain===100&&c.gamma100===100&&c.blackLift===0&&c.sat===100&&c.invert===defInv)return;const ctx=cvs.getContext('2d'),img=ctx.getImageData(0,0,cvs.width,cvs.height),d=img.data,gm=c.gamma100/100,lift=c.blackLift,rg=c.rGain/100,gg=c.gGain/100,bg=c.bGain/100,sat=c.sat/100,flipInv=(c.invert!==defInv);for(let i=0;i<d.length;i+=4){let r=d[i],g=d[i+1],b=d[i+2];if(r>0||g>0||b>0){r=Math.min(255,(lift+(255-lift)*Math.pow(r/255,gm))*rg);g=Math.min(255,(lift+(255-lift)*Math.pow(g/255,gm))*gg);b=Math.min(255,(lift+(255-lift)*Math.pow(b/255,gm))*bg);if(c.sat!==100){const l=0.299*r+0.587*g+0.114*b;r=Math.max(0,Math.min(255,l+(r-l)*sat));g=Math.max(0,Math.min(255,l+(g-l)*sat));b=Math.max(0,Math.min(255,l+(b-l)*sat));}if(c.bgr){const t=r;r=b;b=t;}}if(flipInv){r=255-r;g=255-g;b=255-b;}d[i]=r;d[i+1]=g;d[i+2]=b;}ctx.putImageData(img,0,0);}
 
 // ================= CUSTOM APPS & MARKETPLACE =================
 function addCustomApp(){if(customApps.length>=6){alert('Max 6 custom apps');return;}const nm=(document.getElementById('caName').value.trim()||'CUSTOM').toUpperCase().slice(0,12),tp=parseInt(document.getElementById('caType').value),tg=Math.max(1,Math.min(99,parseInt(document.getElementById('caTarget').value)||5)),cl=parseInt(document.getElementById('caCol').value);document.getElementById('caName').value='';if(simMode){const idx=customApps.length;customApps.push({name:nm,type:tp,target:tg,color:cl});st.cRuns[idx]=false;st.cVals[idx]=(tp===0)?tg*60:0;playSimSound(2);saveSim();loadStudio();renderAll();}else if(activeBaseUrl){fetch(apiUrl('/save_app'),{method:'POST',body:`${nm}|${tp}|${tg}|${cl}`}).then(()=>{loadStudio();syncNow();});}}
@@ -1219,9 +1238,14 @@ function refreshCustomAppList(){const el=document.getElementById('customAppList'
 function getAllUpperPills(){
   const a=savedAnims.map((x,i)=>({id:18+i,name:x.name,tgt:x.tgt,partner:x.partner})).filter(x=>x.tgt===1);
   const ph=photoMeta.map((p,i)=>({id:24+i,name:p.name||'PHOTO '+(i+1),valid:p.valid,partner:p.partner,cls:'photou'})).filter(p=>p.valid);
-  return[...BUILTIN_UPPER,...customApps.map((x,i)=>({id:8+i,name:x.name})),...uCodePills.map((c,i)=>({id:14+i,name:c.name,cls:'codeu',partner:c.partner})),...a,...ph];
+  const pt=customPetMeta.map((p,i)=>({id:30+i,name:p.name||'PET '+(i+1),valid:p.valid,partner:p.partner,cls:'petu'})).filter(p=>p.valid);
+  return[...BUILTIN_UPPER,...customApps.map((x,i)=>({id:8+i,name:x.name})),...uCodePills.map((c,i)=>({id:14+i,name:c.name,cls:'codeu',partner:c.partner})),...a,...ph,...pt];
 }
-function getAllLowerPills(){const a=savedAnims.map((x,i)=>({id:8+i,name:x.name,tgt:x.tgt,partner:x.partner})).filter(x=>x.tgt===0);return[...BUILTIN_LOWER,...a,...lCodePills.map((c,i)=>({id:14+i,name:c.name,cls:'codel',partner:c.partner}))];}
+function getAllLowerPills(){
+  const a=savedAnims.map((x,i)=>({id:8+i,name:x.name,tgt:x.tgt,partner:x.partner})).filter(x=>x.tgt===0);
+  const ph=lPhotoMeta.map((p,i)=>({id:18+i,name:p.name||'LO IMG '+(i+1),valid:p.valid,partner:p.partner,cls:'photou'})).filter(p=>p.valid);
+  return[...BUILTIN_LOWER,...a,...lCodePills.map((c,i)=>({id:14+i,name:c.name,cls:'codel',partner:c.partner})),...ph];
+}
 function getPillInfo(scr,id){return(scr==='u'?getAllUpperPills():getAllLowerPills()).find(x=>x.id===id);}
 
 function makePillEl(scr,item,forMkt){
@@ -1234,8 +1258,8 @@ function makePillEl(scr,item,forMkt){
 function assignPair(ori,u=null,l=null){const pr=(u!==null)?{u,l}:PAIRED_PRESETS[selPairIdx];if(simMode){st.uLay[ori]=pr.u;st.lLay[ori]=pr.l;playSimSound(2);saveSim();renderPillTrays();renderAll();}else sendCmd(`setpair&ori=${ori}&u=${pr.u}&l=${pr.l}`);}
 function assignSlot(scr,ori,pillId){
   if(simMode){
-    if(scr==='u'){st.uLay[ori]=pillId;if(pillId>=14&&pillId<18&&uCodePills[pillId-14]&&uCodePills[pillId-14].partner!==255)st.lLay[ori]=uCodePills[pillId-14].partner;else if(pillId>=18&&pillId<24&&savedAnims[pillId-18]&&savedAnims[pillId-18].partner!==255)st.lLay[ori]=savedAnims[pillId-18].partner;else if(pillId>=24&&photoMeta[pillId-24]&&photoMeta[pillId-24].partner!==255)st.lLay[ori]=photoMeta[pillId-24].partner;}
-    else{st.lLay[ori]=pillId;if(pillId>=8&&pillId<14&&savedAnims[pillId-8]&&savedAnims[pillId-8].partner!==255)st.uLay[ori]=savedAnims[pillId-8].partner;else if(pillId>=14&&pillId<18&&lCodePills[pillId-14]&&lCodePills[pillId-14].partner!==255)st.uLay[ori]=lCodePills[pillId-14].partner;}
+    if(scr==='u'){st.uLay[ori]=pillId;if(pillId>=14&&pillId<18&&uCodePills[pillId-14]&&uCodePills[pillId-14].partner!==255)st.lLay[ori]=uCodePills[pillId-14].partner;else if(pillId>=18&&pillId<24&&savedAnims[pillId-18]&&savedAnims[pillId-18].partner!==255)st.lLay[ori]=savedAnims[pillId-18].partner;else if(pillId>=24&&pillId<27&&photoMeta[pillId-24]&&photoMeta[pillId-24].partner!==255)st.lLay[ori]=photoMeta[pillId-24].partner;else if(pillId>=27&&pillId<=29)st.lLay[ori]=21;else if(pillId>=30&&pillId<=32)st.lLay[ori]=(customPetMeta[pillId-30]?.partner!==255)?customPetMeta[pillId-30].partner:21;}
+    else{st.lLay[ori]=pillId;if(pillId>=8&&pillId<14&&savedAnims[pillId-8]&&savedAnims[pillId-8].partner!==255)st.uLay[ori]=savedAnims[pillId-8].partner;else if(pillId>=14&&pillId<18&&lCodePills[pillId-14]&&lCodePills[pillId-14].partner!==255)st.uLay[ori]=lCodePills[pillId-14].partner;else if(pillId>=18&&pillId<21&&lPhotoMeta[pillId-18]&&lPhotoMeta[pillId-18].partner!==255)st.uLay[ori]=lPhotoMeta[pillId-18].partner;}
     playSimSound(2);saveSim();renderPillTrays();renderAll();
   }else sendCmd(`setslot&scr=${scr}&ori=${ori}&pill=${pillId}`);
 }
@@ -1254,18 +1278,30 @@ function renderPillTrays(){
   if(st&&st.uLay&&st.lLay)for(let o=0;o<3;o++){const ui=getPillInfo('u',st.uLay[o]),li=getPillInfo('l',st.lLay[o]);document.getElementById('slot_u_'+o).innerHTML=`<span class="pill ${ui?.cls||'upper'}" style="cursor:default">${ui?ui.name:'#'+st.uLay[o]}</span>`;document.getElementById('slot_l_'+o).innerHTML=`<span class="pill ${li?.cls||'lower'}" style="cursor:default">${li?li.name:'#'+st.lLay[o]}</span>`;}
 }
 
-// ================= SMARTSCRIPT & PISKEL STUDIO =================
+// ================= CREATOR STUDIO NAVIGATION & PISKEL =================
 function updatePartnerDropdown(selVal=255){const sel=document.getElementById('partnerSelect'),other=(studioScr==='u')?getAllLowerPills():getAllUpperPills();sel.innerHTML='<option value="255">None (Independent)</option>';other.forEach(p=>{sel.innerHTML+=`<option value="${p.id}">${p.name}</option>`;});sel.value=String(selVal);}
-function setStudioTarget(scr){studioScr=scr;document.getElementById('tgtScrU').classList.toggle('active',scr==='u');document.getElementById('tgtScrL').classList.toggle('active',scr==='l');GW=(scr==='u')?24:18;GH=(scr==='u')?24:32;document.getElementById('piskelCanvas').width=GW*10;document.getElementById('piskelCanvas').height=GH*10;document.getElementById('miniPreview').width=GW*3;document.getElementById('miniPreview').height=GH*3;document.getElementById('animStudioTitle').textContent=(scr==='u'?'24×24 Upper Full-Screen':'18×32 Lower')+' RGB Animator';document.getElementById('codeStudioTitle').textContent=(scr==='u'?'Upper':'Lower')+' SmartScript Editor';updatePartnerDropdown(255);renderCodeTemplates();refreshCodeList();refreshAnimList();refreshEditor();}
+function setStudioTarget(scr){
+  studioScr=scr; document.getElementById('tgtScrU').classList.toggle('active',scr==='u'); document.getElementById('tgtScrL').classList.toggle('active',scr==='l');
+  GW=(scr==='u')?24:18; GH=(scr==='u')?24:32;
+  document.getElementById('piskelCanvas').width=GW*10; document.getElementById('piskelCanvas').height=GH*10;
+  document.getElementById('miniPreview').width=GW*3; document.getElementById('miniPreview').height=GH*3;
+  document.getElementById('animStudioTitle').textContent=(scr==='u'?'24×24 Upper Full-Screen':'18×32 Lower')+' RGB Animator';
+  document.getElementById('codeStudioTitle').textContent=(scr==='u'?'Upper':'Lower')+' SmartScript Editor';
+  document.getElementById('photoStudioTitle').textContent=(scr==='u'?'240×240 Upper':'128×160 Lower')+' Photo / Dithered Art';
+  updatePartnerDropdown(255); renderCodeTemplates(); refreshCodeList(); refreshAnimList(); refreshPhotoList(); renderPhotoPrep(); refreshEditor();
+}
 function setStudioMode(md){
   studioMode=md;
   document.getElementById('modeAnimBtn').classList.toggle('active',md==='anim');
   document.getElementById('modeCodeBtn').classList.toggle('active',md==='code');
   document.getElementById('modePhotoBtn').classList.toggle('active',md==='photo');
+  document.getElementById('modePetBtn').classList.toggle('active',md==='pet');
   document.getElementById('animStudioCard').style.display=(md==='anim')?'block':'none';
   document.getElementById('codeStudioCard').style.display=(md==='code')?'block':'none';
   document.getElementById('photoStudioCard').style.display=(md==='photo')?'block':'none';
-  if(md==='photo'&&studioScr!=='u')setStudioTarget('u');
+  document.getElementById('petStudioCard').style.display=(md==='pet')?'block':'none';
+  if(md==='photo')renderPhotoPrep();
+  if(md==='pet'){if(studioScr!=='u')setStudioTarget('u');if(!editorPetMesh)loadPetTemplateIntoEditor(27);refreshPetList();}
 }
 function renderCodeTemplates(){const row=document.getElementById('tplRow');row.innerHTML='';const tpls=(studioScr==='u')?U_TPLS:L_TPLS;Object.keys(tpls).forEach(k=>{const b=document.createElement('button');b.textContent='Tpl: '+k;b.onclick=()=>{document.getElementById('pillCodeBox').value=tpls[k];};row.appendChild(b);});document.getElementById('pillCodeBox').value=Object.values(tpls)[0];}
 function refreshCodeList(){const list=(studioScr==='u')?uCodePills:lCodePills,el=document.getElementById('codePillList');el.innerHTML='';list.forEach((c,i)=>{el.innerHTML+=`<div class="saved-row"><span style="flex:1;color:${studioScr==='u'?'#d8b4fe':'#5eead4'};font-weight:700">${c.name}</span><button style="flex:0;padding:4px 8px" onclick="editCodePill(${i})">Edit</button><button class="del" onclick="delCodePill(${i})">X</button></div>`;});}
@@ -1314,42 +1350,13 @@ function saveAnimAs(slotIdx){const nm=(document.getElementById('animName').value
 function delAnim(idx){if(simMode){if(savedAnims.length<=1)return;savedAnims.splice(idx,1);for(let o=0;o<3;o++){if(st.lLay[o]===8+idx)st.lLay[o]=0;else if(st.lLay[o]>8+idx&&st.lLay[o]<14)st.lLay[o]--;if(st.uLay[o]===18+idx)st.uLay[o]=0;else if(st.uLay[o]>18+idx&&st.uLay[o]<24)st.uLay[o]--;}saveSim();loadStudio();renderAll();return;}fetch(apiUrl('/del_anim?val='+idx)).then(()=>{animCache={};loadStudio();syncNow();});}
 function refreshAnimList(){const al=document.getElementById('savedAnimList');al.innerHTML='';savedAnims.forEach((a,i)=>{const tag=a.tgt===1?'<small style="color:#fbbf24">[24x24 UP]</small>':'<small style="color:#22d3ee">[18x32 LO]</small>';al.innerHTML+=`<div class="saved-row"><span style="flex:1;font-weight:700">${a.name} ${tag}</span><button style="flex:0;padding:4px 8px" onclick="fetchAnimIntoCache(${i},true)">Edit</button><button class="del" onclick="delAnim(${i})">X</button></div>`;});}
 
-// ================= RENDERERS (MAIN + CALIBRATION) =================
+// ================= RENDERERS (MAIN + CALIBRATION + 3D PET) =================
 function drawCalPatternTopBrowser(ctx,pat){
-  if(pat===1){
-    const bars=['#ffffff','#ffff00','#00ffff','#00ff00','#ff00ff','#ff0000','#0000ff'];
-    bars.forEach((c,i)=>{ctx.fillStyle=c;ctx.fillRect(i*34,0,35,165);});
-    for(let g=0;g<16;g++){const v=g*17;ctx.fillStyle=`rgb(${v},${v},${v})`;ctx.fillRect(g*15,165,15,75);}
-    ctx.fillStyle='#000';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText('UPPER CAL: BARS',120,20);
-  }else if(pat>=2&&pat<=6){
-    const solids=['#ff0000','#00ff00','#0000ff','#ffffff','#262626'], lbl=['RED 100%','GREEN 100%','BLUE 100%','WHITE 100%','SHADOW 15% GRAY'];
-    ctx.fillStyle=solids[pat-2];ctx.fillRect(0,0,240,240);
-    ctx.fillStyle=(pat===5)?'#000':'#fff';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(lbl[pat-2],120,124);
-  }else if(pat===7){
-    for(let a=0;a<360;a+=2){ctx.fillStyle=`hsl(${a},100%,50%)`;ctx.beginPath();ctx.moveTo(120,92);ctx.arc(120,92,80,(a-2)*Math.PI/180,(a+1)*Math.PI/180);ctx.closePath();ctx.fill();}
-    const rg=ctx.createRadialGradient(120,92,0,120,92,80);rg.addColorStop(0,'#fff');rg.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(120,92,80,0,Math.PI*2);ctx.fill();
-    const g1=ctx.createLinearGradient(0,0,240,0);g1.addColorStop(0,'#000');g1.addColorStop(1,'#f90');ctx.fillStyle=g1;ctx.fillRect(0,185,240,27);
-    const g2=ctx.createLinearGradient(0,0,240,0);g2.addColorStop(0,'#000');g2.addColorStop(1,'#0cf');ctx.fillStyle=g2;ctx.fillRect(0,212,240,28);
-  }else if(pat===8){
-    ctx.strokeStyle='#314155';ctx.lineWidth=1;
-    for(let x=0;x<240;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,240);ctx.stroke();}
-    for(let y=0;y<240;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(240,y);ctx.stroke();}
-    ctx.strokeStyle='#06b6d4';ctx.beginPath();ctx.moveTo(120,0);ctx.lineTo(120,240);ctx.moveTo(0,120);ctx.lineTo(240,120);ctx.stroke();
-    ctx.strokeStyle='#ef4444';ctx.lineWidth=2;ctx.beginPath();ctx.arc(120,120,118,0,Math.PI*2);ctx.stroke();
-    ctx.strokeStyle='#22c55e';ctx.beginPath();ctx.arc(120,120,100,0,Math.PI*2);ctx.stroke();
-    ctx.fillStyle='#fff';ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.fillText('240x240 SAFE RING',120,54);
-  }else{
-    if(calImgObj){ctx.drawImage(calImgObj,0,0,240,240);}
-    else{
-      const gr=ctx.createLinearGradient(0,0,0,145);gr.addColorStop(0,'#192882');gr.addColorStop(1,'#a55240');ctx.fillStyle=gr;ctx.fillRect(0,0,240,145);
-      ctx.fillStyle='#14161c';ctx.fillRect(0,145,240,95);
-      ctx.fillStyle='#f5c29e';ctx.beginPath();ctx.arc(120,96,44,0,Math.PI*2);ctx.fill();
-      ctx.fillStyle='#ffe8d6';ctx.beginPath();ctx.arc(104,80,12,0,Math.PI*2);ctx.fill();
-      ['#f59e0b','#06b6d4','#ec4899','#22c55e'].forEach((c,i)=>{ctx.fillStyle=c;ctx.fillRect(36+i*44,158,38,28);});
-      ctx.strokeStyle='#3f3f46';ctx.lineWidth=2;ctx.beginPath();ctx.arc(120,120,114,0,Math.PI*2);ctx.stroke();
-      ctx.fillStyle='#fff';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText('TEST IMAGE CARD',120,208);
-    }
-  }
+  if(pat===1){const bars=['#ffffff','#ffff00','#00ffff','#00ff00','#ff00ff','#ff0000','#0000ff'];bars.forEach((c,i)=>{ctx.fillStyle=c;ctx.fillRect(i*34,0,35,165);});for(let g=0;g<16;g++){const v=g*17;ctx.fillStyle=`rgb(${v},${v},${v})`;ctx.fillRect(g*15,165,15,75);}ctx.fillStyle='#000';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText('UPPER CAL: BARS',120,20);}
+  else if(pat>=2&&pat<=6){const solids=['#ff0000','#00ff00','#0000ff','#ffffff','#262626'],lbl=['RED 100%','GREEN 100%','BLUE 100%','WHITE 100%','SHADOW 15% GRAY'];ctx.fillStyle=solids[pat-2];ctx.fillRect(0,0,240,240);ctx.fillStyle=(pat===5)?'#000':'#fff';ctx.font='bold 12px monospace';ctx.textAlign='center';ctx.fillText(lbl[pat-2],120,124);}
+  else if(pat===7){for(let a=0;a<360;a+=2){ctx.fillStyle=`hsl(${a},100%,50%)`;ctx.beginPath();ctx.moveTo(120,92);ctx.arc(120,92,80,(a-2)*Math.PI/180,(a+1)*Math.PI/180);ctx.closePath();ctx.fill();}const rg=ctx.createRadialGradient(120,92,0,120,92,80);rg.addColorStop(0,'#fff');rg.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=rg;ctx.beginPath();ctx.arc(120,92,80,0,Math.PI*2);ctx.fill();const g1=ctx.createLinearGradient(0,0,240,0);g1.addColorStop(0,'#000');g1.addColorStop(1,'#f90');ctx.fillStyle=g1;ctx.fillRect(0,185,240,27);const g2=ctx.createLinearGradient(0,0,240,0);g2.addColorStop(0,'#000');g2.addColorStop(1,'#0cf');ctx.fillStyle=g2;ctx.fillRect(0,212,240,28);}
+  else if(pat===8){ctx.strokeStyle='#314155';ctx.lineWidth=1;for(let x=0;x<240;x+=20){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,240);ctx.stroke();}for(let y=0;y<240;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(240,y);ctx.stroke();}ctx.strokeStyle='#06b6d4';ctx.beginPath();ctx.moveTo(120,0);ctx.lineTo(120,240);ctx.moveTo(0,120);ctx.lineTo(240,120);ctx.stroke();ctx.strokeStyle='#ef4444';ctx.lineWidth=2;ctx.beginPath();ctx.arc(120,120,118,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#22c55e';ctx.beginPath();ctx.arc(120,120,100,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.fillText('240x240 SAFE RING',120,54);}
+  else{if(calImgObj)ctx.drawImage(calImgObj,0,0,240,240);else{const gr=ctx.createLinearGradient(0,0,0,145);gr.addColorStop(0,'#192882');gr.addColorStop(1,'#a55240');ctx.fillStyle=gr;ctx.fillRect(0,0,240,145);ctx.fillStyle='#14161c';ctx.fillRect(0,145,240,95);ctx.fillStyle='#f5c29e';ctx.beginPath();ctx.arc(120,96,44,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffe8d6';ctx.beginPath();ctx.arc(104,80,12,0,Math.PI*2);ctx.fill();['#f59e0b','#06b6d4','#ec4899','#22c55e'].forEach((c,i)=>{ctx.fillStyle=c;ctx.fillRect(36+i*44,158,38,28);});ctx.strokeStyle='#3f3f46';ctx.lineWidth=2;ctx.beginPath();ctx.arc(120,120,114,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#fff';ctx.font='bold 11px monospace';ctx.textAlign='center';ctx.fillText('TEST IMAGE CARD',120,208);}}
 }
 
 function renderUpperCodeCanvas(ctx,idx,drawDots){
@@ -1385,14 +1392,13 @@ function renderTop(){
   const cvs=document.getElementById('topCanvas'),ctx=cvs.getContext('2d');ctx.clearRect(0,0,240,240);ctx.fillStyle='#000';ctx.fillRect(0,0,240,240);
   if(!st.on)return;
   ctx.save();ctx.globalAlpha=Math.max(0.2,st.bright/100);
-  if(calPat>0&&(calTgt===0||calTgt===2)){
-    drawCalPatternTopBrowser(ctx,calPat);
-    ctx.restore(); applyCanvasCalibration(cvs,0); return;
-  }
+  ctx.translate(calCfg[0].offX||0,calCfg[0].offY||0);
+  if(calPat>0&&(calTgt===0||calTgt===2)){drawCalPatternTopBrowser(ctx,calPat);ctx.restore();applyCanvasCalibration(cvs,0);return;}
   if(st.ori===1||st.ori===2){ctx.translate(120,120);ctx.rotate(st.ori===1?Math.PI/2:-Math.PI/2);ctx.translate(-120,-120);}
   const p=st.uLay[st.ori],drawDots=(pr,c)=>{const a=Math.round(pr*36);for(let i=0;i<36;i++){const g=(i*10-90)*Math.PI/180;ctx.fillStyle=i<a?c:'#262626';ctx.beginPath();ctx.arc(120+Math.cos(g)*101,120+Math.sin(g)*101,3.2,0,Math.PI*2);ctx.fill();}};
   const animObj=(p>=18&&p<24)?getAnimObj(p-18):null;
-  if(p>=24&&p<27&&photoImgCache[p-24]){ctx.drawImage(photoImgCache[p-24],0,0,240,240);}
+  if(p>=27&&p<=32){renderPetOnCtx(ctx,getPetMesh(p),st.petYaw||0.45,st.petX||0,st.petY||0,!!st.petSleep,st.petHappy||0,false);}
+  else if(p>=24&&p<27&&photoImgCache[p-24]){ctx.drawImage(photoImgCache[p-24],0,0,240,240);}
   else if(animObj){const fr=animObj.frames[simAnimIdx%animObj.len],is24=animObj.tgt===1,W=is24?24:18,H=is24?24:32,ox=is24?0:57,oy=is24?0:8,sz=is24?10:7;for(let r=0;r<H;r++)for(let c=0;c<W;c++){const v=fr[r*W+c];if(v>0){ctx.fillStyle=c565ToCss(v);ctx.fillRect(ox+c*sz,oy+r*sz,sz,sz);}}}
   else if(p>=14&&p<18){renderUpperCodeCanvas(ctx,p-14,drawDots);}
   else{
@@ -1425,12 +1431,30 @@ function renderMatrix(){
     applyCanvasCalibration(cvs,1); return;
   }
 
+  const lp=st.lLay[st.ori];
+  if(st.on&&lp>=18&&lp<21&&lPhotoImgCache[lp-18]){
+    ctx.save(); ctx.globalAlpha=Math.max(0.2,st.bright/100);
+    if(st.ori===0)ctx.drawImage(lPhotoImgCache[lp-18],0,0,180,320);
+    else{ctx.translate(90,160);ctx.rotate(st.ori===1?Math.PI/2:-Math.PI/2);ctx.drawImage(lPhotoImgCache[lp-18],-110,-90,220,180);}
+    ctx.restore(); applyCanvasCalibration(cvs,1); return;
+  }
+
   const buf=Array.from({length:32},()=>Array(18).fill(null)),land=(st.ori!==0),maxX=land?32:18,maxY=land?18:32;
   const put=(x,y,c)=>{if(!land){if(x>=0&&x<18&&y>=0&&y<32)buf[y][x]=c;}else if(st.ori===1){if(x>=0&&x<32&&y>=0&&y<18)buf[x][17-y]=c;}else{if(x>=0&&x<32&&y>=0&&y<18)buf[31-x][y]=c;}};
   const drawCh=(ch,ox,oy,c)=>{const b=FONT_5X7[ch];if(!b)return;const w=ch===':'?3:5;for(let r=0;r<7;r++)for(let k=0;k<w;k++)if((b[r]>>(w-1-k))&1)put(ox+k,oy+r,c);};
   if(st.on){
-    const lp=st.lLay[st.ori],accent=THEMES[st.theme],loAnim=(lp>=8&&lp<14)?getAnimObj(lp-8):null;
-    if(lp>=14&&lCodePills[lp-14]){
+    const accent=THEMES[st.theme],loAnim=(lp>=8&&lp<14)?getAnimObj(lp-8):null;
+    if(lp===21){
+      if(st.petSleep){put(2,maxY-2,((Math.floor(Date.now()/700)&1)?'#06b6d4':'#1e293b'));}
+      else{
+        const px=Math.max(1,Math.min(maxX-2,Math.round(((st.petX+48)/96)*(maxX-3))+1));
+        const py=Math.max(1,Math.min(maxY-2,Math.round(((st.petY+48)/96)*(maxY-4))+2));
+        const hop=(st.petHappy>0.1)?-1:((Math.floor(Date.now()/400)&1)?0:-1);
+        put(px,Math.max(0,py+hop),(st.petHappy>0.1)?'#eab308':'#f59e0b');
+        put(px,Math.min(maxY-1,py+hop+1),'#ffffff');
+        if(st.petHappy>0.25&&px+1<maxX)put(px+1,Math.max(0,py-2),'#06b6d4');
+      }
+    }else if(lp>=14&&lp<18&&lCodePills[lp-14]){
       const up=st.uLay[st.ori],uVal=(up>=14&&up<18)?(st.sVals[up-14]||0):st.ss;
       lCodePills[lp-14].code.split('\n').forEach(raw=>{
         const l=raw.trim();if(!l||l.startsWith('@')||l.startsWith('#'))return;const p=l.split(/\s+/),col=p[p.length-1];
@@ -1466,7 +1490,7 @@ function renderAll(){
   }
 }
 
-// ================= SYNC & ANIMATION LOOPS =================
+// ================= SYNC, PET PHYSICS & ANIMATION LOOPS =================
 function syncNow(){
   if(simMode||!activeBaseUrl||syncBusy)return;
   syncBusy=true;
@@ -1477,7 +1501,7 @@ function syncNow(){
     else if(d.sndSeq!==lastSeenSndSeq){
       lastSeenSndSeq=d.sndSeq;
       if(!d.muted&&sfxMeta[d.lastSnd-1]&&sfxMeta[d.lastSnd-1].mode===0)playStepsBrowser(sfxMeta[d.lastSnd-1].steps);
-      if(d.vibeOn&&vibeMeta[d.lastSnd-1])runVibePattern(vibeMeta[d.lastSnd-1].steps);
+      if(d.vibeOn){if(d.vibeAuto)runVibePattern(deriveVibeStepsFromSfx(d.lastSnd-1));else if(vibeMeta[d.lastSnd-1])runVibePattern(vibeMeta[d.lastSnd-1].steps);}
     }
     document.getElementById('activeClockTitle').textContent=d.name||'MY SMARTCLOCK';
     document.getElementById('syncBadge').textContent='Synced • '+activeBaseUrl.replace('http://','');
@@ -1492,12 +1516,31 @@ function syncNow(){
   }).catch(()=>{syncBusy=false;document.getElementById('syncBadge').textContent='Reconnecting...';document.getElementById('syncBadge').style.color='#ef4444';});
 }
 
-let lastPrevTick=0;
+let lastPrevTick=0, petVx=0, petVy=0;
 function tickAnimClock(){
   const now=Date.now(),up=st?st.uLay[st.ori]:0,lp=st?st.lLay[st.ori]:0;
+  // Simulator Pet Gravity Physics
+  if(simMode&&st&&up>=27&&up<=32){
+    if(st.petHappy>0)st.petHappy=Math.max(0,st.petHappy-0.03);
+    if(!st.petSleep){
+      const rad=st.angle*Math.PI/180;
+      if(Math.abs(st.angle)>25){petVx+=Math.sin(rad)*0.52;petVy+=Math.cos(rad)*0.45;}
+      else{petVx+=-st.petX*0.05;petVy+=(12-st.petY)*0.06;}
+      petVx*=0.88;petVy*=0.88;st.petX+=petVx;st.petY+=petVy;
+      const dist=Math.hypot(st.petX,st.petY);
+      if(dist>48){st.petX=(st.petX/dist)*48;st.petY=(st.petY/dist)*48;if(Math.abs(petVx)+Math.abs(petVy)>2.2)playSimSound(4,true);petVx*=-0.45;petVy*=-0.45;}
+    }
+  }
+  // 3D Pet Studio preview canvas
+  if(document.getElementById('view1').classList.contains('active')&&studioMode==='pet'&&editorPetMesh){
+    const pc=document.getElementById('petPreviewCanvas'),pctx=pc.getContext('2d');
+    pctx.fillStyle='#000';pctx.fillRect(0,0,240,240);
+    renderPetOnCtx(pctx,editorPetMesh,0,0,8,false,0,true);
+  }
+  // Animated pixels / 3D rendering cadence
   const objU=(up>=18&&up<24)?getAnimObj(up-18):null, objL=(lp>=8&&lp<14)?getAnimObj(lp-8):null;
-  const fps=document.getElementById('view1').classList.contains('active')?animFps:(objU?objU.fps:(objL?objL.fps:4));
-  if(now-lastPrevTick>=1000/Math.max(1,fps)){
+  const targetFps=(up>=27&&up<=32)?30:(document.getElementById('view1').classList.contains('active')?animFps:(objU?objU.fps:(objL?objL.fps:4)));
+  if(now-lastPrevTick>=1000/Math.max(1,targetFps)){
     lastPrevTick=now; simAnimIdx++;
     const cvs=document.getElementById('miniPreview');
     if(cvs&&document.getElementById('view1').classList.contains('active')){
