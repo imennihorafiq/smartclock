@@ -58,10 +58,10 @@ const char* WIFI_PASS = "bratgoturbaxdauzundu";
 #define MAX_CODE_LEN    650
 #define MAX_PHOTOS      3
 #define MAX_CUSTOM_PETS 3
-#define MAX_PET_VERTS   150
-#define MAX_PET_TRIS    220
+#define CHAR_STATES     6  // 0=IDLE, 1=WALK, 2=JUMP, 3=FALL, 4=CLING, 5=SLEEP
+#define CHAR_FRAMES     2
 
-// ================= ALL STRUCT DEFINITIONS (AT TOP FOR ARDUINO) =================
+// ================= ALL STRUCT DEFINITIONS =================
 struct ScreenCal {
   uint8_t invert;
   uint8_t bgr;
@@ -97,21 +97,11 @@ struct PhotoMeta { char name[13]; uint8_t valid; uint8_t partner; };
 struct PhotoIndex{ uint8_t magic; PhotoMeta items[MAX_PHOTOS]; };
 struct PetIndex  { uint8_t magic; PhotoMeta items[MAX_CUSTOM_PETS]; };
 
-struct PetVert { int8_t x, y, z; uint8_t part; };
-struct PetTri  { uint8_t a, b, c, pal; };
-struct PetMesh {
+struct CharPack {
   char name[13];
-  uint8_t vCount;
-  uint16_t tCount;
-  uint16_t palette[16];
-  PetVert verts[MAX_PET_VERTS];
-  PetTri  tris[MAX_PET_TRIS];
-};
-struct DrawTri { uint16_t idx; int16_t z; uint16_t col; };
-struct PetScratch {
-  int16_t sx[MAX_PET_VERTS], sy[MAX_PET_VERTS], sz[MAX_PET_VERTS];
-  DrawTri vis[MAX_PET_TRIS];
-  uint16_t visCount;
+  uint8_t fps;
+  uint8_t partner;
+  uint16_t frames[CHAR_STATES][CHAR_FRAMES][576];
 };
 
 struct UpperCanvas {
@@ -173,7 +163,7 @@ public:
       cfg.offset_y     = 0;
       cfg.readable     = false;
       cfg.invert       = false;
-      cfg.rgb_order    = false; // R/B swapped as standard on Upper ST7789
+      cfg.rgb_order    = false; // Standard R/B alignment on Upper ST7789
       cfg.dlen_16bit   = false;
       cfg.bus_shared   = false;
       _panel.config(cfg);
@@ -350,16 +340,15 @@ const uint8_t FONT_5X7[11][7] = {
   {31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{0,2,2,0,2,2,0}
 };
 
-// PS1 Pet state (crosses between Upper zone 0 and Lower zone 1)
-PetMesh* activePetMesh = nullptr;
-PetScratch petScratch;
-int loadedPetId = -1;
-uint8_t petZone = 0;
-float petYaw = 0.45f, petX = 0.0f, petY = 12.0f, petVx = 0.0f, petVy = 0.0f;
-float lPetX = 9.0f, lPetY = 2.0f, lPetVx = 0.7f, lPetVy = 0.0f;
+// 2D Shimeji Character state (crosses between Upper zone 0 and Lower zone 1)
+CharPack* activeCharPack = nullptr;
+int loadedCharId = -1;
+uint8_t petZone = 0, petState = 0, petAnimF = 0;
+bool petFlipX = false, petSleeping = false;
+float petX = 0.0f, petY = 14.0f, petVx = 0.0f, petVy = 0.0f;
+float lPetX = 9.0f, lPetY = 2.0f, lPetVx = 0.6f, lPetVy = 0.0f;
 float petHappyT = 0.0f;
-bool petSleeping = false;
-unsigned long lastPetFrameMs = 0, petZoneEnteredMs = 0;
+unsigned long lastPetFrameMs = 0, lastPetAnimMs = 0, petZoneEnteredMs = 0;
 
 // ================= CALIBRATION HELPERS =================
 void saveCalFS() { File f = LittleFS.open("/cal4.dat", "w"); if (f) { f.write((uint8_t*)&calStore, sizeof(calStore)); f.close(); } }
@@ -712,216 +701,270 @@ void updateAudioAndVibe() {
   }
 }
 
-// ================= PS1 LOW-POLY 3D PET ENGINE =================
-uint16_t shadeRgb565(uint16_t col, float shade) {
-  int r = (col >> 11) & 31, g = (col >> 5) & 63, b = col & 31;
-  r = constrain((int)roundf(r * shade), 0, 31);
-  g = constrain((int)roundf(g * shade), 0, 63);
-  b = constrain((int)roundf(b * shade), 0, 31);
-  uint16_t out = (r << 11) | (g << 5) | b;
-  return out ? out : 0x0821;
-}
-
-void petAddTri(PetMesh* m, uint8_t a, uint8_t b, uint8_t c, uint8_t pal) {
-  if (m->tCount < MAX_PET_TRIS) m->tris[m->tCount++] = {a, b, c, pal};
-}
-
-void petAddBox(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
-  if (m->vCount + 8 > MAX_PET_VERTS || m->tCount + 12 > MAX_PET_TRIS) return;
-  uint8_t b = m->vCount;
-  m->verts[b+0] = {(int8_t)(cx-rx),(int8_t)(cy+ry),(int8_t)(cz-rz),part};
-  m->verts[b+1] = {(int8_t)(cx+rx),(int8_t)(cy+ry),(int8_t)(cz-rz),part};
-  m->verts[b+2] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
-  m->verts[b+3] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
-  m->verts[b+4] = {(int8_t)(cx-rx),(int8_t)(cy+ry),(int8_t)(cz+rz),part};
-  m->verts[b+5] = {(int8_t)(cx+rx),(int8_t)(cy+ry),(int8_t)(cz+rz),part};
-  m->verts[b+6] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
-  m->verts[b+7] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
-  m->vCount += 8;
-  petAddTri(m,b+4,b+5,b+6,pal); petAddTri(m,b+4,b+6,b+7,pal);
-  petAddTri(m,b+1,b+0,b+3,pal); petAddTri(m,b+1,b+3,b+2,pal);
-  petAddTri(m,b+0,b+1,b+5,pal); petAddTri(m,b+0,b+5,b+4,pal);
-  petAddTri(m,b+7,b+6,b+2,pal); petAddTri(m,b+7,b+2,b+3,pal);
-  petAddTri(m,b+5,b+1,b+2,pal); petAddTri(m,b+5,b+2,b+6,pal);
-  petAddTri(m,b+0,b+4,b+7,pal); petAddTri(m,b+0,b+7,b+3,pal);
-}
-
-void petAddPyramid(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
-  if (m->vCount + 5 > MAX_PET_VERTS || m->tCount + 6 > MAX_PET_TRIS) return;
-  uint8_t b = m->vCount;
-  m->verts[b+0] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
-  m->verts[b+1] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz-rz),part};
-  m->verts[b+2] = {(int8_t)(cx+rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
-  m->verts[b+3] = {(int8_t)(cx-rx),(int8_t)(cy-ry),(int8_t)(cz+rz),part};
-  m->verts[b+4] = {(int8_t)cx,(int8_t)(cy+ry),(int8_t)cz,part};
-  m->vCount += 5;
-  petAddTri(m,b+4,b+2,b+3,pal); petAddTri(m,b+4,b+1,b+2,pal);
-  petAddTri(m,b+4,b+0,b+1,pal); petAddTri(m,b+4,b+3,b+0,pal);
-  petAddTri(m,b+3,b+2,b+1,pal); petAddTri(m,b+3,b+1,b+0,pal);
-}
-
-void petAddOcta(PetMesh* m, int cx, int cy, int cz, int rx, int ry, int rz, uint8_t part, uint8_t pal) {
-  if (m->vCount + 6 > MAX_PET_VERTS || m->tCount + 8 > MAX_PET_TRIS) return;
-  uint8_t b = m->vCount;
-  m->verts[b+0] = {(int8_t)cx,(int8_t)(cy+ry),(int8_t)cz,part};
-  m->verts[b+1] = {(int8_t)cx,(int8_t)(cy-ry),(int8_t)cz,part};
-  m->verts[b+2] = {(int8_t)cx,(int8_t)cy,(int8_t)(cz+rz),part};
-  m->verts[b+3] = {(int8_t)cx,(int8_t)cy,(int8_t)(cz-rz),part};
-  m->verts[b+4] = {(int8_t)(cx+rx),(int8_t)cy,(int8_t)cz,part};
-  m->verts[b+5] = {(int8_t)(cx-rx),(int8_t)cy,(int8_t)cz,part};
-  m->vCount += 6;
-  petAddTri(m,b+0,b+4,b+2,pal); petAddTri(m,b+0,b+3,b+4,pal);
-  petAddTri(m,b+0,b+5,b+3,pal); petAddTri(m,b+0,b+2,b+5,pal);
-  petAddTri(m,b+1,b+2,b+4,pal); petAddTri(m,b+1,b+4,b+3,pal);
-  petAddTri(m,b+1,b+3,b+5,pal); petAddTri(m,b+1,b+5,b+2,pal);
-}
-
-String petFilePath(int i) { return "/pet_" + String(i) + ".bin"; }
-
-void buildBuiltinPet(int id) {
-  if (!activePetMesh) return;
-  PetMesh* m = activePetMesh;
-  memset(m, 0, sizeof(PetMesh));
-  if (id == 27) {
-    strcpy(m->name, "PS1 CAT");
-    m->palette[0] = 0xFD20; m->palette[1] = 0xFFFF; m->palette[2] = 0xFBB2;
-    m->palette[3] = 0x18E3; m->palette[4] = 0x07FF; m->palette[5] = 0xFFE0;
-    petAddBox(m,  0, -14,  0, 18, 16, 15, 0, 0);
-    petAddBox(m,  0, -16, 14, 10, 11,  3, 0, 1);
-    petAddBox(m,  0,   3,  1, 19,  3, 16, 0, 4);
-    petAddBox(m,  0,   1, 19,  4,  4,  4, 0, 5);
-    petAddBox(m,  0,  25,  4, 24, 19, 20, 1, 0);
-    petAddBox(m,  0,  16, 24, 13,  7,  4, 1, 1);
-    petAddBox(m,  0,  20, 28,  4,  3,  2, 1, 2);
-    petAddBox(m,-11,  27, 24,  4,  5,  2, 1, 3);
-    petAddBox(m, 11,  27, 24,  4,  5,  2, 1, 3);
-    petAddPyramid(m,-16, 51,  4, 9, 10, 8, 1, 0);
-    petAddPyramid(m, 16, 51,  4, 9, 10, 8, 1, 0);
-    petAddBox(m,  0, -10,-26,  5, 13, 12, 2, 0);
-    petAddBox(m,  0,  12,-35,  4, 12,  4, 2, 1);
-    petAddBox(m,-13, -34,  9,  6,  6,  7, 3, 1);
-    petAddBox(m, 13, -34,  9,  6,  6,  7, 3, 1);
-    petAddBox(m,-13, -34, -9,  6,  6,  7, 3, 0);
-    petAddBox(m, 13, -34, -9,  6,  6,  7, 3, 0);
-  } else if (id == 28) {
-    strcpy(m->name, "PS1 ROBO");
-    m->palette[0] = 0xBDF7; m->palette[1] = 0x3186; m->palette[2] = 0x07FF; m->palette[3] = 0xFD20;
-    petAddBox(m,  0, -12,  0, 19, 18, 14, 0, 0);
-    petAddBox(m,  0, -12, 15,  8,  7,  2, 0, 3);
-    petAddBox(m,  0,  26,  0, 21, 16, 17, 1, 0);
-    petAddBox(m,  0,  26, 17, 16,  8,  2, 1, 2);
-    petAddBox(m,  0,  49,  0,  2,  8,  2, 1, 1);
-    petAddOcta(m, 0,  60,  0,  6,  6,  6, 1, 3);
-    petAddBox(m,-25, -10,  2,  6, 14,  6, 3, 1);
-    petAddBox(m, 25, -10,  2,  6, 14,  6, 3, 1);
-    petAddBox(m,-10, -37,  0,  7,  8,  9, 3, 1);
-    petAddBox(m, 10, -37,  0,  7,  8,  9, 3, 1);
-    petAddBox(m,  0, -10,-18, 12, 12,  5, 2, 1);
-  } else {
-    strcpy(m->name, "PS1 GEM");
-    m->palette[0] = 0x07FF; m->palette[1] = 0xF81F; m->palette[2] = 0xFFE0;
-    petAddOcta(m,  0,  4, 0, 32, 46, 32, 0, 0);
-    petAddOcta(m,  0, 56, 0, 11, 14, 11, 1, 1);
-    petAddOcta(m,-42, -6, 0, 8, 12, 8, 2, 2);
-    petAddOcta(m, 42, -6, 0, 8, 12, 8, 3, 2);
+// ================= 2D PIXEL ART CHARACTER ENGINE =================
+uint16_t charKeyCol(char ch) {
+  switch (ch) {
+    case 'O': return 0xFD20; // Orange fur
+    case 'D': return 0xB2A0; // Dark orange shade
+    case 'W': return 0xFFFF; // White
+    case 'P': return 0xFBB2; // Pink
+    case 'E': return 0x18E3; // Dark charcoal eyes (non-zero so never transparent!)
+    case 'C': return 0x07FF; // Cyan
+    case 'Y': return 0xFFE0; // Gold
+    case 'B': return 0x94B2; // Steel blue-gray
+    case 'G': return 0x07E0; // Green
+    default:  return 0x0000; // Transparent
   }
 }
 
-bool ensurePetLoaded(int pillId) {
-  if (!activePetMesh) return false;
-  if (loadedPetId == pillId) return true;
-  if (pillId >= 27 && pillId <= 29) { buildBuiltinPet(pillId); loadedPetId = pillId; return true; }
+void decodeSprite24(uint16_t* dst, const char* rows[24]) {
+  memset(dst, 0, 576 * sizeof(uint16_t));
+  for (int r = 0; r < 24; r++) {
+    const char* line = rows[r];
+    for (int c = 0; c < 24 && line[c]; c++) dst[r * 24 + c] = charKeyCol(line[c]);
+  }
+}
+
+void buildBuiltinCat(CharPack* p) {
+  strcpy(p->name, "CAT PET"); p->fps = 4; p->partner = 21;
+  static const char* idle0[24] = {
+    "........................","........................",".....OO..........OO.....","....OPOO........OOPO....",
+    "....OPPOOOOOOOOOOPPO....","....OOOOOOOOOOOOOOOO....","...OOOOOOOOOOOOOOOOOO...","...OOOOOOOOOOOOOOOOOO...",
+    "...OOOEEOOOOOOOOEEOOO...","...OOOEEOOOOOOOOEEOOO...","...OOPOOWWWWWWWWOOPOO...","....OOOOOWWWPWWWOOOO....",
+    ".....OOOOWWWWWWWOOO.....","......DDDDDDDDDDDD......","......CCCCCYYCCCCC......","......OOOOOWWOOOOO......",
+    ".....OOOOOWWWWOOOOO..OO.",".....OOOOOWWWWOOOOO.OOD.",".....OOOOOWWWWOOOOOOOD..",".....DDDDDWWWWDDDDDDD...",
+    "......WWW......WWW......","......WWW......WWW......","........................","........................"
+  };
+  static const char* idle1[24] = {
+    "........................","........................","........................",".....OO..........OO.....",
+    "....OPOO........OOPO....","....OPPOOOOOOOOOOPPO....","....OOOOOOOOOOOOOOOO....","...OOOOOOOOOOOOOOOOOO...",
+    "...OOOOOOOOOOOOOOOOOO...","...OOOEEOOOOOOOOEEOOO...","...OOOEEOOOOOOOOEEOOO...","...OOPOOWWWWWWWWOOPOO...",
+    "....OOOOOWWWPWWWOOOO....",".....OOOOWWWWWWWOOO.....","......DDDDDDDDDDDD......","......CCCCCYYCCCCC......",
+    "......OOOOOWWOOOOO...OO.",".....OOOOOWWWWOOOOO.OOD.",".....OOOOOWWWWOOOOOOOD..",".....DDDDDWWWWDDDDDDD...",
+    "......WWW......WWW......","......WWW......WWW......","........................","........................"
+  };
+  static const char* walk0[24] = {
+    "........................","........................",".....OO..........OO.....","....OPOO........OOPO....",
+    "....OPPOOOOOOOOOOPPO....","....OOOOOOOOOOOOOOOO....","...OOOOOOOOOOOOOOOOOO...","...OOOOOOOOOOOOOOOOOO...",
+    "...OOOOEEOOOOOOOOEEOO...","...OOOOEEOOOOOOOOEEOO...","...OOOPOOWWWWWWWWOOPO...","....OOOOOWWWPWWWOOOO....",
+    ".....OOOOWWWWWWWOOO.....","......DDDDDDDDDDDD......","..OO..CCCCCYYCCCCC......",".OOD..OOOOOWWOOOOO......",
+    "..OOOOOOOOWWWWOOOOO.....","...DDDOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....",".....WWW..........WWW...",
+    "....WWW............WWW..","........................","........................","........................"
+  };
+  static const char* walk1[24] = {
+    "........................","........................","........................",".....OO..........OO.....",
+    "....OPOO........OOPO....","....OPPOOOOOOOOOOPPO....","....OOOOOOOOOOOOOOOO....","...OOOOOOOOOOOOOOOOOO...",
+    "...OOOOOOOOOOOOOOOOOO...","...OOOOEEOOOOOOOOEEOO...","...OOOOEEOOOOOOOOEEOO...","...OOOPOOWWWWWWWWOOPO...",
+    "....OOOOOWWWPWWWOOOO....",".....OOOOWWWWWWWOOO.....",".OO...DDDDDDDDDDDD......",".OOD..CCCCCYYCCCCC......",
+    "..OOOOOOOOWWWWOOOOO.....","...DDDOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....",".......WWW......WWW.....",
+    ".......WWW......WWW.....","........................","........................","........................"
+  };
+  static const char* jump0[24] = {
+    "..Y................C....",".....OO..........OO.....","....OPOO........OOPO....","....OPPOOOOOOOOOOPPO....",
+    "...OOOOOOOOOOOOOOOOOO...","...OOOEEOOOOOOOOEEOOO...","...OOEOOEOOOOOOEOOEOO...","...OOPOOWWWWWWWWOOPOO...",
+    "....OOOOOWWWPWWWOOOO....",".WW..OOOOWWWWWWWOOO..WW.",".WW...DDDDDDDDDDDD...WW.","..OOOOOCCCCYYCCCCOOOOO..",
+    ".....OOOOOWWWWOOOOO.....",".....OOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....","......WWW......WWW......",
+    ".....WWW........WWW.....","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* jump1[24] = {
+    ".....C.............Y....",".....OO..........OO.....","....OPOO........OOPO....","....OPPOOOOOOOOOOPPO....",
+    "...OOOOOOOOOOOOOOOOOO...","...OOEOOEOOOOOOEOOEOO...","...OOOEEOOOOOOOOEEOOO...","...OOPOOWWWWWWWWOOPOO...",
+    ".WW.OOOOOWWWPWWWOOOO.WW.",".WW..OOOOWWWWWWWOOO..WW.","......DDDDDDDDDDDD......","...OOOOCCCCYYCCCCOOOO...",
+    ".....OOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....","....WWW..........WWW....","...WWW............WWW...",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* fall0[24] = {
+    "..........OO............","..........OOD...........",".....OO...OO.....OO.....","....OPOO..OO....OOPO....",
+    "....OPPOOOOOOOOOOPPO....","...OOOOOOOOOOOOOOOOOO...","...OOOWEEOOOOOOEEWOOO...","...OOOWEEOOOOOOEEWOOO...",
+    "....OOOPOWWWPWWWOOPO....","..WW..OOOOOOOOOOOO..WW..",".WW...CCCCCYYCCCCC...WW.","......OOOOOWWOOOOO......",
+    ".....OOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....","....WWW..........WWW....","...WWW............WWW...",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* fall1[24] = {
+    "...........OO...........","...........OOD..........","....OO.....OO.....OO....","...OPOO....OO....OOPO...",
+    "....OPPOOOOOOOOOOPPO....","...OOOOOOOOOOOOOOOOOO...","...OOOWEEOOOOOOEEWOOO...","...OOOWEEOOOOOOEEWOOO...",
+    "....OOOPOWWWPWWWOOPO....",".WW...OOOOOOOOOOOO...WW.",".WW...CCCCCYYCCCCC...WW.","......OOOOOWWOOOOO......",
+    ".....OOOOOWWWWOOOOO.....",".....DDDDDWWWWDDDDD.....","...WWW............WWW...","....WWW..........WWW....",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* cling0[24] = {
+    "........................","........................","..........OO......OO....",".........OPOO....OOPO...",
+    ".........OPPOOOOOOPPO...","........OOOOOOOOOOOOOO..","........OOEEOOOOOEEOOO..","........OOEEOOOOOEEOOO..",
+    "........OOPOWWWWWWPOWW..",".........OOOOOOOOOOOWW..",".........CCCCCYYCCCCCC..","........OOOOOOOOOOOOOO..",
+    ".......OOOOOOOOOOOOOOOO.",".......OOOOOOOWWWWOOOO..","......OOD..OOOOOOWWW....",".....OOD...DDDDDDDD.....",
+    "...........WWW..WWW.....","..........WWW....WWW....","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* cling1[24] = {
+    "........................","........................","..........OO......OO....",".........OPOO....OOPO...",
+    ".........OPPOOOOOOPPO...","........OOOOOOOOOOOOOO..","........OOEEOOOOOEEOOO..","........OOEEOOOOOEEOOO..",
+    "........OOPOWWWWWWPOWW..",".........OOOOOOOOOOOWW..",".........CCCCCYYCCCCCC..","........OOOOOOOOOOOOOO..",
+    ".......OOOOOOOOOOOOOOOO.",".......OOOOOOOWWWWOOOO..","....OOOD...OOOOOOWWW....","....OOD....DDDDDDDD.....",
+    "..........WWW....WWW....","...........WWW..WWW.....","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* sleep0[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","..............CC........","................C.......",
+    "........................",".......OO.......OO......","......OPOOOOOOOOOPO.....",".....OOOOOOOOOOOOOOO....",
+    "....OOOOOOOOOOOOOOOOO...","....OOEEEOOOOOOOEEEOO...","....OOOPOWWWPWWWOOPOO...","....CCCCCYYYYCCCCCCCC...",
+    "....OOOOOOOOOOWWWOOOO...",".....DDDDDDDDDDDDDDD....","........................","........................"
+  };
+  static const char* sleep1[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    ".................CC.....","...................C....","........................","........................",
+    "........................",".......OO.......OO......","......OPOOOOOOOOOPO.....",".....OOOOOOOOOOOOOOO....",
+    "....OOOOOOOOOOOOOOOOO...","....OOEEEOOOOOOOEEEOO...","....OOOPOWWWPWWWOOPOO...","....CCCCCYYYYCCCCCCCC...",
+    "....OOOOOOOOOOWWWOOOO...",".....DDDDDDDDDDDDDDD....","........................","........................"
+  };
+  decodeSprite24(p->frames[0][0], idle0);  decodeSprite24(p->frames[0][1], idle1);
+  decodeSprite24(p->frames[1][0], walk0);  decodeSprite24(p->frames[1][1], walk1);
+  decodeSprite24(p->frames[2][0], jump0);  decodeSprite24(p->frames[2][1], jump1);
+  decodeSprite24(p->frames[3][0], fall0);  decodeSprite24(p->frames[3][1], fall1);
+  decodeSprite24(p->frames[4][0], cling0); decodeSprite24(p->frames[4][1], cling1);
+  decodeSprite24(p->frames[5][0], sleep0); decodeSprite24(p->frames[5][1], sleep1);
+}
+
+void buildBuiltinRobo(CharPack* p) {
+  strcpy(p->name, "ROBO PET"); p->fps = 4; p->partner = 21;
+  static const char* rIdle0[24] = {
+    "...........YY...........","...........BB...........","...........BB...........","......BBBBBBBBBBBB......",
+    ".....BBBBBBBBBBBBBB.....",".....BBEEEEEEEEEEBB.....",".....BBECCCCCCCCEBB.....",".....BBECCCCCCCCEBB.....",
+    ".....BBEEEEEEEEEEBB.....","......BBBBBBBBBBBB......","........EEEEEEEE........",".....BBBBBBBBBBBBBB.....",
+    "...BBBBBBBOOOOBBBBBBB...","...BB.BBBBBBBBBBBB.BB...","...BB.BBBBBBBBBBBB.BB...","...EE.BBBBBBBBBBBB.EE...",
+    "......EEEEEEEEEEEE......",".......BBBB..BBBB.......",".......BBBB..BBBB.......","......EEEE....EEEE......",
+    "........................","........................","........................","........................"
+  };
+  static const char* rIdle1[24] = {
+    "...........CC...........","...........BB...........","...........BB...........","......BBBBBBBBBBBB......",
+    ".....BBBBBBBBBBBBBB.....",".....BBEEEEEEEEEEBB.....",".....BBECCCCCCCCEBB.....",".....BBECCCCCCCCEBB.....",
+    ".....BBEEEEEEEEEEBB.....","......BBBBBBBBBBBB......","........EEEEEEEE........",".....BBBBBBBBBBBBBB.....",
+    "...BBBBBBBYYYYBBBBBBB...","...BB.BBBBBBBBBBBB.BB...","...BB.BBBBBBBBBBBB.BB...","...EE.BBBBBBBBBBBB.EE...",
+    "......EEEEEEEEEEEE......",".......BBBB..BBBB.......",".......BBBB..BBBB.......","......EEEE....EEEE......",
+    "........................","........................","........................","........................"
+  };
+  static const char* rJump0[24] = {
+    "..C........YY........C..","...........BB...........","......BBBBBBBBBBBB......",".....BBEEEEEEEEEEBB.....",
+    ".....BBEGGGGGGGGEBB.....",".....BBEGGGGGGGGEBB.....",".....BBEEEEEEEEEEBB.....","......BBBBBBBBBBBB......",
+    "..EE....EEEEEEEE....EE..","..BB.BBBBBBBBBBBBBB.BB..","...BBBBBBBOOOOBBBBBBB...",".....BBBBBBBBBBBBBB.....",
+    "......EEEEEEEEEEEE......","......BBBB....BBBB......",".....EEEE......EEEE.....","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* rFall0[24] = {
+    "...........OO...........","......BBBBBBBBBBBB......",".....BBEEEEEEEEEEBB.....",".....BBEWWWWWWWWEBB.....",
+    ".....BBEOOOOOOOOEBB.....",".....BBEEEEEEEEEEBB.....","......BBBBBBBBBBBB......","..EE..BBBBBBBBBBBB..EE..",
+    "..BB.BBBBBOOOOBBBBB.BB..",".....BBBBBBBBBBBBBB.....","......EEEEEEEEEEEE......",".....BBBB......BBBB.....",
+    "....EEEE........EEEE....","........................","........................","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* rSleep0[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","...........EE...........","......BBBBBBBBBBBB......",
+    ".....BBBBBBBBBBBBBB.....",".....BBEEEEEEEEEEBB.....",".....BBEEEEEEEEEEBB.....",".....BBBBBBBBBBBBBB.....",
+    "......EEEEEEEEEEEE......",".....BBBBBBBBBBBBBB.....",".....BBBBBBBBBBBBBB.....",".....EEEEEEEEEEEEEE.....",
+    "........................","........................","........................","........................"
+  };
+  decodeSprite24(p->frames[0][0], rIdle0); decodeSprite24(p->frames[0][1], rIdle1);
+  decodeSprite24(p->frames[1][0], rIdle0); decodeSprite24(p->frames[1][1], rIdle1);
+  decodeSprite24(p->frames[2][0], rJump0); decodeSprite24(p->frames[2][1], rIdle1);
+  decodeSprite24(p->frames[3][0], rFall0); decodeSprite24(p->frames[3][1], rIdle1);
+  decodeSprite24(p->frames[4][0], rFall0); decodeSprite24(p->frames[4][1], rIdle0);
+  decodeSprite24(p->frames[5][0], rSleep0);decodeSprite24(p->frames[5][1], rSleep0);
+}
+
+void buildBuiltinSlime(CharPack* p) {
+  strcpy(p->name, "SLIME PET"); p->fps = 4; p->partner = 21;
+  static const char* sIdle0[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","..........CCCC..........","........CCCCCCCC........",
+    ".......CCCCCCCCCC.......","......CCWWCCCCCCCC......",".....CCWWCCCCCCCCCC.....",".....CCCCCCCCCCCCCC.....",
+    "....CCCCEECCCCEECCCC....","....CCCCEECCCCEECCCC....","....CCPPCCCCCCCCPPCC....","....CCCCCCCCCCCCCCCC....",
+    "....CCCCCCCCCCCCCCCC....",".....CCCCCCCCCCCCCC.....","......CCCCCCCCCCCC......","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* sIdle1[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    ".........CCCCCC.........",".......CCCCCCCCCC.......","......CCWWCCCCCCCC......",".....CCWWCCCCCCCCCC.....",
+    "....CCCCCCCCCCCCCCCC....","...CCCCCEECCCCEECCCCC...","...CCCCCEECCCCEECCCCC...","...CCCPPCCCCCCCCPPPCC...",
+    "...CCCCCCCCCCCCCCCCCC...","....CCCCCCCCCCCCCCCC....",".....CCCCCCCCCCCCCC.....","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* sJump0[24] = {
+    "..........CCCC..........","........CCCCCCCC........",".......CCWWCCCCCC.......","......CCWWCCCCCCCC......",
+    "......CCEECCCCEECC......","......CCEECCCCEECC......",".....CCCCCCCCCCCCCC.....",".....CCCCCCCCCCCCCC.....",
+    "......CCCCCCCCCCCC......",".......CCCCCCCCCC.......","........CCCCCCCC........","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................"
+  };
+  static const char* sSleep0[24] = {
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    "........................","........................","........................","........................",
+    ".......CCCCCCCCCC.......",".....CCCCCCCCCCCCCC.....","....CCCCCCCCCCCCCCCC....","...CCCCEECCCCCCEECCCC...",
+    "...CCCCCCCCCCCCCCCCCC...","...CCCCCCCCCCCCCCCCCC...","....CCCCCCCCCCCCCCCC....","........................",
+    "........................","........................","........................","........................"
+  };
+  decodeSprite24(p->frames[0][0], sIdle0);  decodeSprite24(p->frames[0][1], sIdle1);
+  decodeSprite24(p->frames[1][0], sIdle0);  decodeSprite24(p->frames[1][1], sIdle1);
+  decodeSprite24(p->frames[2][0], sJump0);  decodeSprite24(p->frames[2][1], sIdle1);
+  decodeSprite24(p->frames[3][0], sJump0);  decodeSprite24(p->frames[3][1], sIdle0);
+  decodeSprite24(p->frames[4][0], sIdle0);  decodeSprite24(p->frames[4][1], sIdle1);
+  decodeSprite24(p->frames[5][0], sSleep0); decodeSprite24(p->frames[5][1], sSleep0);
+}
+
+String cpetFilePath(int i) { return "/cpet_" + String(i) + ".bin"; }
+
+bool ensureCharLoaded(int pillId) {
+  if (!activeCharPack) return false;
+  if (loadedCharId == pillId) return true;
+  if (pillId == 27) { buildBuiltinCat(activeCharPack); loadedCharId = 27; return true; }
+  if (pillId == 28) { buildBuiltinRobo(activeCharPack); loadedCharId = 28; return true; }
+  if (pillId == 29) { buildBuiltinSlime(activeCharPack); loadedCharId = 29; return true; }
   if (pillId >= 30 && pillId < 30 + MAX_CUSTOM_PETS) {
-    File f = LittleFS.open(petFilePath(pillId - 30), "r");
-    if (f && f.size() == sizeof(PetMesh)) { f.read((uint8_t*)activePetMesh, sizeof(PetMesh)); f.close(); loadedPetId = pillId; return true; }
+    File f = LittleFS.open(cpetFilePath(pillId - 30), "r");
+    if (f && f.size() == sizeof(CharPack)) { f.read((uint8_t*)activeCharPack, sizeof(CharPack)); f.close(); loadedCharId = pillId; return true; }
     if (f) f.close();
   }
-  buildBuiltinPet(27); loadedPetId = pillId; return true;
+  buildBuiltinCat(activeCharPack); loadedCharId = pillId; return true;
 }
 
-void preparePetFrame(int pillId) {
-  if (petZone != 0) return;
-  if (!ensurePetLoaded(pillId)) return;
-  const PetMesh* m = activePetMesh;
-  float t = millis() * 0.0035f;
-  float yaw = petYaw + (petSleeping ? 0.0f : sinf(t * 0.55f) * 0.14f);
-  float pitch = petSleeping ? 0.35f : 0.15f + (petVy * -0.02f);
-  float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+void drawCharPass(UpperCanvas& uc) {
+  if (petZone != 0) { uc.drawCircle(120, 120, 115, 0x18E3); return; }
+  if (!activeCharPack) return;
+  uint8_t stIdx = min((int)petState, CHAR_STATES - 1);
+  uint8_t frIdx = petAnimF % CHAR_FRAMES;
+  const uint16_t* fr = activeCharPack->frames[stIdx][frIdx];
+  int ox = 120 + (int)roundf(petX) - 36;
+  int py0 = 122 + (int)roundf(petY) - 36;
 
-  float bodyBob = petSleeping ? (sinf(t * 0.6f) * 1.5f + 16.0f) : (fabsf(sinf(t)) * -3.5f - petHappyT * 14.0f);
-  float headNod = petSleeping ? 0.25f : sinf(t * 1.3f) * 0.12f;
-  float tailWag = petSleeping ? 0.0f : sinf(t * 2.8f) * 0.35f;
-  float limbKick = (fabsf(petVx) > 0.6f || petHappyT > 0.05f) ? sinf(t * 4.5f) * 6.0f : 0.0f;
-
-  for (int i = 0; i < m->vCount && i < MAX_PET_VERTS; i++) {
-    float x = m->verts[i].x, y = m->verts[i].y, z = m->verts[i].z;
-    uint8_t part = m->verts[i].part;
-    if (part == 1) { float c = cosf(headNod), s = sinf(headNod), ny = y * c - z * s, nz = y * s + z * c; y = ny + (petSleeping ? -8.0f : 0.0f); z = nz; }
-    else if (part == 2) { float c = cosf(tailWag), s = sinf(tailWag), nx = x * c - z * s, nz = x * s + z * c; x = nx; z = nz; }
-    else if (part == 3) y += (x < 0 ? limbKick : -limbKick);
-
-    float rx = x * cy + z * sy, rz = -x * sy + z * cy;
-    float ry = y * cp - rz * sp, fz = y * sp + rz * cp;
-    float persp = 240.0f / (240.0f - fz * 0.65f);
-    int16_t px = (int16_t)roundf(120.0f + petX + rx * persp);
-    int16_t py = (int16_t)roundf(122.0f + petY + bodyBob - ry * persp);
-    petScratch.sx[i] = px & ~1;
-    petScratch.sy[i] = py & ~1;
-    petScratch.sz[i] = (int16_t)fz;
-  }
-
-  petScratch.visCount = 0;
-  for (int i = 0; i < m->tCount && i < MAX_PET_TRIS; i++) {
-    const PetTri& tr = m->tris[i];
-    if (tr.a >= m->vCount || tr.b >= m->vCount || tr.c >= m->vCount) continue;
-    int32_t x0 = petScratch.sx[tr.a], y0 = petScratch.sy[tr.a];
-    int32_t x1 = petScratch.sx[tr.b], y1 = petScratch.sy[tr.b];
-    int32_t x2 = petScratch.sx[tr.c], y2 = petScratch.sy[tr.c];
-    int32_t cross = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-    if (cross <= 0) continue;
-
-    int32_t zAvg = ((int32_t)petScratch.sz[tr.a] + petScratch.sz[tr.b] + petScratch.sz[tr.c]) / 3;
-    float nx = (float)((y1 - y0) * (petScratch.sz[tr.c] - petScratch.sz[tr.a]) - (petScratch.sz[tr.b] - petScratch.sz[tr.a]) * (y2 - y0));
-    float ny = (float)((petScratch.sz[tr.b] - petScratch.sz[tr.a]) * (x2 - x0) - (x1 - x0) * (petScratch.sz[tr.c] - petScratch.sz[tr.a]));
-    float nz = (float)cross;
-    float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1.0f;
-    float dot = (nx * -0.35f + ny * -0.55f + nz * 0.75f) / len;
-    float shade = constrain(0.42f + max(0.0f, dot) * 0.72f, 0.35f, 1.15f);
-    if (petSleeping) shade *= 0.65f;
-    petScratch.vis[petScratch.visCount++] = {(uint16_t)i, (int16_t)zAvg, shadeRgb565(m->palette[tr.pal & 15], shade)};
-  }
-
-  for (int i = 1; i < petScratch.visCount; i++) {
-    DrawTri key = petScratch.vis[i];
-    int j = i - 1;
-    while (j >= 0 && petScratch.vis[j].z > key.z) { petScratch.vis[j + 1] = petScratch.vis[j]; j--; }
-    petScratch.vis[j + 1] = key;
-  }
-}
-
-void drawPetPass(UpperCanvas& uc) {
-  if (petZone != 0) {
-    uc.drawCircle(120, 120, 115, 0x18E3);
-    return;
-  }
-  const PetMesh* m = activePetMesh;
-  if (!m) return;
-  for (int i = 0; i < petScratch.visCount; i++) {
-    const DrawTri& dt = petScratch.vis[i];
-    const PetTri& tr = m->tris[dt.idx];
-    int y0 = petScratch.sy[tr.a], y1 = petScratch.sy[tr.b], y2 = petScratch.sy[tr.c];
-    int minY = min(y0, min(y1, y2)), maxY = max(y0, max(y1, y2));
-    if (maxY < uc.oy || minY >= uc.oy + 80) continue;
-    uc.fillTriangle(petScratch.sx[tr.a], y0, petScratch.sx[tr.b], y1, petScratch.sx[tr.c], y2, dt.col);
+  for (int r = 0; r < 24; r++) {
+    int sy = py0 + r * 3;
+    if (sy + 3 <= uc.oy || sy >= uc.oy + 80) continue;
+    for (int c = 0; c < 24; c++) {
+      int sc = petFlipX ? (23 - c) : c;
+      uint16_t col = fr[r * 24 + sc];
+      if (col != 0) uc.fillRect(ox + c * 3, sy, 3, 3, col);
+    }
   }
   if (petSleeping) {
     uc.setTextSize(1); uc.setTextColor(0x07FF);
     int zOff = ((millis() / 450) % 3) * 4;
-    uc.setCursor(164, 58 - zOff); uc.print("Zzz");
+    uc.setCursor(ox + 58, py0 + 8 - zOff); uc.print("Zzz");
   }
 }
 
-void updatePetPhysics() {
+void updateCharPhysics() {
   uint8_t up = layout.upper[currentOri];
   uint8_t lp = layout.lower[currentOri];
   if (up < 27 || up > 32) return;
@@ -929,69 +972,78 @@ void updatePetPhysics() {
   if (now - lastPetFrameMs < 33) return;
   lastPetFrameMs = now;
 
-  if (petHappyT > 0.0f) petHappyT = max(0.0f, petHappyT - 0.06f);
+  ensureCharLoaded(up);
+  uint8_t fps = activeCharPack ? max(1, (int)activeCharPack->fps) : 4;
+  if (now - lastPetAnimMs >= (unsigned long)(1000 / fps)) { lastPetAnimMs = now; petAnimF = (petAnimF + 1) % CHAR_FRAMES; }
+
+  if (petHappyT > 0.0f) petHappyT = max(0.0f, petHappyT - 0.05f);
   bool canCross = (lp == 21);
   if (!canCross && petZone == 1) petZone = 0;
 
   if (petZone == 0) {
-    if (!petSleeping) {
-      float rad = currentTiltAngle * PI / 180.0f;
-      if (abs(currentTiltAngle) > 25) {
-        petVx += sinf(rad) * 0.45f;
-        petVy += cosf(rad) * 0.45f;
-      } else {
-        bool seekPortal = canCross && (now - petZoneEnteredMs > 10000);
-        float targetX = seekPortal ? (currentOri == 1 ? 66.0f : (currentOri == 2 ? -66.0f : sinf(now * 0.0012f) * 18.0f)) : sinf(now * 0.001f) * 14.0f;
-        float targetY = seekPortal ? (currentOri == 0 ? 66.0f : 10.0f) : 12.0f;
-        petVx += (targetX - petX) * 0.045f;
-        petVy += (targetY - petY) * 0.045f;
-      }
-      petVx *= 0.88f; petVy *= 0.88f;
-      petX += petVx; petY += petVy;
-
-      bool hitPortal = canCross && (now - petZoneEnteredMs > 1500) && (
-        (currentOri == 0 && petY > 52.0f) ||
-        (currentOri == 1 && petX > 52.0f) ||
-        (currentOri == 2 && petX < -52.0f)
-      );
-      if (hitPortal) {
-        petZone = 1;
-        petZoneEnteredMs = now;
-        bool land = (currentOri != 0);
-        int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
-        if (currentOri == 0) { lPetX = constrain(map((int)petX, -48, 48, 2, maxX - 3), 1, maxX - 2); lPetY = 0.0f; lPetVx = (random(0, 2) ? 0.55f : -0.55f); lPetVy = 1.6f; }
-        else if (currentOri == 1) { lPetX = 0.0f; lPetY = maxY / 2.0f; lPetVx = 1.5f; lPetVy = 0.5f; }
-        else { lPetX = maxX - 2.0f; lPetY = maxY / 2.0f; lPetVx = -1.5f; lPetVy = 0.5f; }
-        playSound(4, true);
-        return;
-      }
-
-      float dist = sqrtf(petX * petX + petY * petY);
-      if (dist > 48.0f) {
-        petX = (petX / dist) * 48.0f; petY = (petY / dist) * 48.0f;
-        if (fabsf(petVx) + fabsf(petVy) > 2.2f) playSound(4, true);
-        petVx *= -0.45f; petVy *= -0.45f;
-      }
+    if (petSleeping) { petState = 5; return; }
+    float rad = currentTiltAngle * PI / 180.0f;
+    bool tilted = (abs(currentTiltAngle) > 25);
+    if (tilted) {
+      petVx += sinf(rad) * 0.55f;
+      petVy += cosf(rad) * 0.55f;
+    } else {
+      bool seekPortal = canCross && (now - petZoneEnteredMs > 10000);
+      float targetX = seekPortal ? (currentOri == 1 ? 72.0f : (currentOri == 2 ? -72.0f : sinf(now * 0.0012f) * 28.0f)) : sinf(now * 0.0011f) * 32.0f;
+      float targetY = seekPortal ? (currentOri == 0 ? 72.0f : 14.0f) : 18.0f;
+      petVx += (targetX - petX) * 0.045f;
+      petVy += (targetY - petY) * 0.045f;
     }
-  } else {
-    bool land = (currentOri != 0);
-    int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
-    if (!petSleeping) {
-      lPetVy += 0.35f;
-      if (abs(currentTiltAngle) > 25) lPetVx += sinf(currentTiltAngle * PI / 180.0f) * 0.25f;
-      lPetX += lPetVx; lPetY += lPetVy;
+    petVx *= 0.88f; petVy *= 0.88f;
+    petX += petVx; petY += petVy;
 
+    if (fabsf(petVx) > 0.2f) petFlipX = (petVx < 0);
+
+    bool hitPortal = canCross && (now - petZoneEnteredMs > 1500) && (
+      (currentOri == 0 && petY > 56.0f) ||
+      (currentOri == 1 && petX > 56.0f) ||
+      (currentOri == 2 && petX < -56.0f)
+    );
+    if (hitPortal) {
+      petZone = 1; petZoneEnteredMs = now;
+      bool land = (currentOri != 0); int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+      if (currentOri == 0) { lPetX = constrain(map((int)petX, -52, 52, 2, maxX - 3), 1, maxX - 2); lPetY = 0.0f; lPetVx = (random(0, 2) ? 0.55f : -0.55f); lPetVy = 1.6f; }
+      else if (currentOri == 1) { lPetX = 0.0f; lPetY = maxY / 2.0f; lPetVx = 1.5f; lPetVy = 0.5f; }
+      else { lPetX = maxX - 2.0f; lPetY = maxY / 2.0f; lPetVx = -1.5f; lPetVy = 0.5f; }
+      playSound(4, true);
+      return;
+    }
+
+    float dist = sqrtf(petX * petX + petY * petY);
+    bool onWall = false;
+    if (dist > 52.0f) {
+      petX = (petX / dist) * 52.0f; petY = (petY / dist) * 52.0f;
+      if (fabsf(petVx) + fabsf(petVy) > 2.2f) playSound(4, true);
+      petVx *= -0.4f; petVy *= -0.4f;
+      onWall = true;
+    }
+
+    if (petHappyT > 0.08f) petState = 2; // JUMP
+    else if (tilted && onWall && abs(currentTiltAngle) > 35) { petState = 4; petFlipX = (petX < 0); } // CLING
+    else if (tilted && (fabsf(petVx) + fabsf(petVy) > 0.6f)) petState = 3; // FALL
+    else if (fabsf(petVx) > 0.35f) petState = 1; // WALK
+    else petState = 0; // IDLE
+  } else {
+    bool land = (currentOri != 0); int maxX = land ? 32 : 18, maxY = land ? 18 : 32;
+    if (!petSleeping) {
+      lPetVy += 0.35f; if (abs(currentTiltAngle) > 25) lPetVx += sinf(currentTiltAngle * PI / 180.0f) * 0.25f;
+      lPetX += lPetVx; lPetY += lPetVy;
       if (lPetX < 1.0f) { lPetX = 1.0f; lPetVx = fabsf(lPetVx) * 0.85f; if (lPetVx < 0.35f) lPetVx = 0.45f; }
       if (lPetX > maxX - 2) { lPetX = maxX - 2.0f; lPetVx = -fabsf(lPetVx) * 0.85f; if (fabsf(lPetVx) < 0.35f) lPetVx = -0.45f; }
       if (lPetY >= maxY - 2) { lPetY = maxY - 2.0f; lPetVy = ((random(0, 100) < 6) ? -2.2f : 0.0f); }
       if (lPetY < 0.0f) lPetY = 0.0f;
-
       if (now - petZoneEnteredMs > 9000) {
         petZone = 0; petZoneEnteredMs = now;
-        petX = (currentOri == 1) ? 44.0f : (currentOri == 2 ? -44.0f : 0.0f);
-        petY = (currentOri == 0) ? 44.0f : 8.0f;
+        petX = (currentOri == 1) ? 46.0f : (currentOri == 2 ? -46.0f : 0.0f);
+        petY = (currentOri == 0) ? 46.0f : 8.0f;
         petVx = (currentOri == 1) ? -2.5f : (currentOri == 2 ? 2.5f : 0.0f);
         petVy = (currentOri == 0) ? -3.2f : -1.5f;
+        petHappyT = 0.6f;
         playSound(4, true);
       }
     }
@@ -1005,8 +1057,7 @@ void parseScriptMeta(const char* src, char* outName, uint8_t* outPartner, int* o
   if (outRun) *outRun = false; if (outVal) *outVal = 1; if (outPartner) *outPartner = 255; strcpy(outName, "CODE PILL");
   String s = String(src); int pos = 0;
   while (pos < (int)s.length()) {
-    int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length();
-    String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
+    int nl = s.indexOf('\n', pos); if (nl < 0) nl = s.length(); String line = s.substring(pos, nl); line.trim(); pos = nl + 1;
     if (line.startsWith("@name ")) line.substring(6).toCharArray(outName, 13);
     else if (outPartner && line.startsWith("@pair ")) *outPartner = constrain(line.substring(6).toInt(), 0, 255);
     else if (outVal && line.startsWith("@wheel VAL ")) { int sp = line.indexOf(' ', 11); if (sp > 11) *outVal = line.substring(11, sp).toInt(); }
@@ -1021,7 +1072,7 @@ void saveAppsFS()     { File f = LittleFS.open("/apps.dat", "w");      if (f) { 
 void saveLayoutFS()   { File f = LittleFS.open("/layout.dat", "w");    if (f) { f.write((uint8_t*)&layout, sizeof(layout)); f.close(); } }
 void saveAnimIdxFS()  { File f = LittleFS.open("/anim_idx3.dat", "w"); if (f) { f.write((uint8_t*)&animIdx, sizeof(animIdx)); f.close(); } }
 void savePhotoIdxFS(char scr) { File f = LittleFS.open(scr == 'u' ? "/photo_idx.dat" : "/lphoto_idx.dat", "w"); if (f) { f.write((uint8_t*)(scr == 'u' ? &photoIdx : &lPhotoIdx), sizeof(PhotoIndex)); f.close(); } }
-void savePetIdxFS()   { File f = LittleFS.open("/pet_idx.dat", "w");   if (f) { f.write((uint8_t*)&petIdx, sizeof(petIdx)); f.close(); } }
+void savePetIdxFS()   { File f = LittleFS.open("/cpet_idx.dat", "w");  if (f) { f.write((uint8_t*)&petIdx, sizeof(petIdx)); f.close(); } }
 void saveCodeMetaFS(char scr) { File f = LittleFS.open(scr == 'u' ? "/ucode_idx2.dat" : "/lcode_idx2.dat", "w"); if (f) { f.write((uint8_t*)(scr == 'u' ? &uCodeMeta : &lCodeMeta), sizeof(CodeMeta)); f.close(); } }
 void saveScriptFS(char scr, int i) { File f = LittleFS.open(scriptPath(scr, i), "w"); if (f) { f.print(scr == 'u' ? uScripts[i] : lScripts[i]); f.close(); } }
 
@@ -1057,7 +1108,7 @@ void seedPhotoDefaults() {
 }
 
 void seedPetDefaults() {
-  petIdx.magic = 0xD7;
+  petIdx.magic = 0xD8;
   memset(petIdx.items, 0, sizeof(petIdx.items));
   for (int i = 0; i < MAX_CUSTOM_PETS; i++) petIdx.items[i].partner = 21;
   savePetIdxFS();
@@ -1113,7 +1164,7 @@ void loadFromFS() {
   if (LittleFS.exists("/cal4.dat"))       { File f = LittleFS.open("/cal4.dat", "r");       if (f && f.size() == sizeof(calStore))  { f.read((uint8_t*)&calStore, sizeof(calStore)); okC = (calStore.magic == 0xC4); } if (f) f.close(); }
   if (LittleFS.exists("/photo_idx.dat"))  { File f = LittleFS.open("/photo_idx.dat", "r");  if (f && f.size() == sizeof(photoIdx))  { f.read((uint8_t*)&photoIdx, sizeof(photoIdx)); okP = (photoIdx.magic == 0xB4); } if (f) f.close(); }
   if (LittleFS.exists("/lphoto_idx.dat")) { File f = LittleFS.open("/lphoto_idx.dat", "r"); if (f && f.size() == sizeof(lPhotoIdx)) { f.read((uint8_t*)&lPhotoIdx, sizeof(lPhotoIdx)); okLP = (lPhotoIdx.magic == 0xB5); } if (f) f.close(); }
-  if (LittleFS.exists("/pet_idx.dat"))    { File f = LittleFS.open("/pet_idx.dat", "r");    if (f && f.size() == sizeof(petIdx))    { f.read((uint8_t*)&petIdx, sizeof(petIdx)); okPT = (petIdx.magic == 0xD7); } if (f) f.close(); }
+  if (LittleFS.exists("/cpet_idx.dat"))   { File f = LittleFS.open("/cpet_idx.dat", "r");   if (f && f.size() == sizeof(petIdx))    { f.read((uint8_t*)&petIdx, sizeof(petIdx)); okPT = (petIdx.magic == 0xD8); } if (f) f.close(); }
 
   if (!okA || !okL || !okI) seedDefaults();
   else {
@@ -1150,7 +1201,7 @@ void setOrientation(int ori) {
   }
   if (layout.upper[currentOri] >= 18 && layout.upper[currentOri] < 24) loadAnimSlotInto(layout.upper[currentOri] - 18, animBufU, loadedAnimSlotU);
   if (layout.lower[currentOri] >= 8 && layout.lower[currentOri] < 14) loadAnimSlotInto(layout.lower[currentOri] - 8, animBufL, loadedAnimSlotL);
-  if (layout.upper[currentOri] >= 27 && layout.upper[currentOri] <= 32) ensurePetLoaded(layout.upper[currentOri]);
+  if (layout.upper[currentOri] >= 27 && layout.upper[currentOri] <= 32) ensureCharLoaded(layout.upper[currentOri]);
   needsFullRedraw = true; lowerNeedsFullRedraw = true;
 }
 
@@ -1264,8 +1315,9 @@ void wheelTurn(int dir) {
   playSound(1, true);
   uint8_t p = activeUpperPill();
   if (p >= 27 && p <= 32) {
-    petYaw += dir * 0.35f; petHappyT = min(1.0f, petHappyT + 0.2f);
-    if (petZone == 1) { petZone = 0; petZoneEnteredMs = millis(); petX = 0; petY = 12; }
+    petFlipX = (dir < 0); petHappyT = min(1.0f, petHappyT + 0.25f);
+    petX = constrain(petX + dir * 6.0f, -44.0f, 44.0f);
+    if (petZone == 1) { petZone = 0; petZoneEnteredMs = millis(); petX = 0; petY = 14; }
     needsPartialRedraw = true; return;
   }
   if (p == 3) {
@@ -1290,12 +1342,8 @@ void wheelClick() {
   uint8_t p = activeUpperPill();
   if (p >= 27 && p <= 32) {
     petSleeping = false;
-    if (petZone == 1) {
-      petZone = 0; petZoneEnteredMs = millis();
-      petX = 0; petY = 24; petVy = -4.0f;
-    } else {
-      petHappyT = 1.0f; petVy = -4.5f;
-    }
+    if (petZone == 1) { petZone = 0; petZoneEnteredMs = millis(); petX = 0; petY = 24; petVy = -4.0f; petHappyT = 1.0f; }
+    else { petHappyT = 1.0f; petVy = -5.5f; }
     needsPartialRedraw = true; return;
   }
   if (p <= 2 || (p >= 24 && p <= 26)) { themeIdx = (themeIdx + 1) % 5; needsFullRedraw = true; lowerNeedsFullRedraw = true; }
@@ -1312,7 +1360,7 @@ void wheelClick() {
 void wheelHold() {
   playSound(2);
   uint8_t p = activeUpperPill();
-  if (p >= 27 && p <= 32 && !petSleeping && screenOn) { petSleeping = true; needsPartialRedraw = true; return; }
+  if (p >= 27 && p <= 32 && !petSleeping && screenOn) { petSleeping = true; petState = 5; needsPartialRedraw = true; return; }
   if (p == 3 && (pomoRunning || pomoIsBreak)) { pomoRunning = false; pomoIsBreak = false; pomoSecondsLeft = pomoSetMinutes * 60; needsFullRedraw = true; }
   else if (p == 4 && (swRunning || swSeconds > 0)) { swRunning = false; swSeconds = 0; needsPartialRedraw = true; }
   else if (p == 5 && (chessRunning || chessWhiteSec != chessSetMinutes*60 || chessBlackSec != chessSetMinutes*60)) { chessRunning = false; chessTimeUp = false; chessWhiteSec = chessBlackSec = chessSetMinutes * 60; chessTurn = 0; needsFullRedraw = true; }
@@ -1406,7 +1454,7 @@ void drawUpperPass(UpperCanvas& uc, const uint8_t* jpgData, size_t jpgLen) {
     drawCalPatternUpper(uc, calPattern, jpgData, jpgLen);
   } else {
     uint8_t p = activeUpperPill();
-    if (p >= 27 && p <= 32) { drawPetPass(uc); }
+    if (p >= 27 && p <= 32) { drawCharPass(uc); }
     else if (p >= 24 && p < 27 && jpgData && jpgLen > 0) { uc.drawJpgMem(jpgData, jpgLen, 0, 0); }
     else if (p >= 14 && p < 18 && (p - 14) < uCodeMeta.count) { drawCodePill(uc, p - 14); }
     else if (p >= 18 && p < 24 && (p - 18) < animIdx.count) { int ai = p - 18; drawSavedAnimOnRound(uc, ai, upAnimFrame % max(1, (int)animIdx.items[ai].len)); }
@@ -1475,7 +1523,7 @@ void drawUpperUI() {
   uint8_t p = activeUpperPill();
   if (calPattern == 9 && (calTarget == 0 || calTarget == 2)) jpgData = loadFileBytes("/cal_img.jpg", &jpgLen);
   else if (calPattern == 0 && p >= 24 && p < 27 && photoIdx.items[p - 24].valid) jpgData = loadFileBytes(photoFilePath('u', p - 24).c_str(), &jpgLen);
-  else if (calPattern == 0 && p >= 27 && p <= 32) preparePetFrame(p);
+  else if (calPattern == 0 && p >= 27 && p <= 32) ensureCharLoaded(p);
 
   tft.startWrite();
   for (int band = 0; band < 3; band++) {
@@ -1736,49 +1784,73 @@ void handleGetPhoto() {
   sendCORS(); server.streamFile(f, "image/jpeg"); f.close();
 }
 
-void handleSavePet() {
-  String b = server.arg("plain"); int p[7], cur = 0;
-  for (int k = 0; k < 7; k++) { p[k] = b.indexOf('|', cur); if (p[k] < 0) { reply(400, "text/plain", "ERR"); return; } cur = p[k] + 1; }
+void handleSaveCpetState() {
+  // Body: slot|stateIdx|NAME|fps|partner|hex(4608 chars = 2 frames of 24x24)
+  String b = server.arg("plain"); int p[5], cur = 0;
+  for (int k = 0; k < 5; k++) { p[k] = b.indexOf('|', cur); if (p[k] < 0) { reply(400, "text/plain", "ERR"); return; } cur = p[k] + 1; }
   int slot = constrain(b.substring(0, p[0]).toInt(), 0, MAX_CUSTOM_PETS - 1);
-  String nm = b.substring(p[0] + 1, p[1]); uint8_t ptr = constrain(b.substring(p[1] + 1, p[2]).toInt(), 0, 255);
-  int vc = constrain(b.substring(p[2] + 1, p[3]).toInt(), 3, MAX_PET_VERTS), tc = constrain(b.substring(p[3] + 1, p[4]).toInt(), 1, MAX_PET_TRIS);
-  String palHex = b.substring(p[4] + 1, p[5]), vHex = b.substring(p[5] + 1, p[6]), tHex = b.substring(p[6] + 1);
-  if ((int)palHex.length() < 64 || (int)vHex.length() < vc * 8 || (int)tHex.length() < tc * 8) { reply(400, "text/plain", "ERR"); return; }
+  int stIdx = constrain(b.substring(p[0] + 1, p[1]).toInt(), 0, CHAR_STATES - 1);
+  String nm = b.substring(p[1] + 1, p[2]);
+  uint8_t fps = constrain(b.substring(p[2] + 1, p[3]).toInt(), 1, 10);
+  uint8_t ptr = constrain(b.substring(p[3] + 1, p[4]).toInt(), 0, 255);
+  String hex = b.substring(p[4] + 1);
+  if ((int)hex.length() < CHAR_FRAMES * 576 * 4) { reply(400, "text/plain", "LEN"); return; }
 
-  PetMesh* m = (PetMesh*)malloc(sizeof(PetMesh));
-  if (!m) { reply(500, "text/plain", "NOMEM"); return; }
-  memset(m, 0, sizeof(PetMesh)); nm.toCharArray(m->name, 13); m->vCount = vc; m->tCount = tc;
-  for (int i = 0; i < 16; i++) { char tmp[5] = {palHex[i*4], palHex[i*4+1], palHex[i*4+2], palHex[i*4+3], 0}; m->palette[i] = (uint16_t)strtoul(tmp, NULL, 16); }
-  auto hexB = [](const String& s, int pos) -> uint8_t { char t[3] = {s[pos], s[pos+1], 0}; return (uint8_t)strtoul(t, NULL, 16); };
-  for (int i = 0; i < vc; i++) { m->verts[i].x = (int8_t)hexB(vHex, i * 8); m->verts[i].y = (int8_t)hexB(vHex, i * 8 + 2); m->verts[i].z = (int8_t)hexB(vHex, i * 8 + 4); m->verts[i].part = hexB(vHex, i * 8 + 6); }
-  for (int i = 0; i < tc; i++) { m->tris[i].a = hexB(tHex, i * 8); m->tris[i].b = hexB(tHex, i * 8 + 2); m->tris[i].c = hexB(tHex, i * 8 + 4); m->tris[i].pal = hexB(tHex, i * 8 + 6); }
-  File f = LittleFS.open(petFilePath(slot), "w"); if (f) { f.write((uint8_t*)m, sizeof(PetMesh)); f.close(); }
-  free(m);
+  CharPack* cp = (CharPack*)malloc(sizeof(CharPack));
+  if (!cp) { reply(500, "text/plain", "NOMEM"); return; }
+  File rf = LittleFS.open(cpetFilePath(slot), "r");
+  if (rf && rf.size() == sizeof(CharPack)) { rf.read((uint8_t*)cp, sizeof(CharPack)); rf.close(); }
+  else { if (rf) rf.close(); buildBuiltinCat(cp); }
+
+  nm.toCharArray(cp->name, 13); cp->fps = fps; cp->partner = ptr;
+  for (int f = 0; f < CHAR_FRAMES; f++) for (int i = 0; i < 576; i++) {
+    int off = (f * 576 + i) * 4;
+    char tmp[5] = { hex[off], hex[off+1], hex[off+2], hex[off+3], 0 };
+    cp->frames[stIdx][f][i] = (uint16_t)strtoul(tmp, NULL, 16);
+  }
+  File wf = LittleFS.open(cpetFilePath(slot), "w");
+  if (wf) { wf.write((uint8_t*)cp, sizeof(CharPack)); wf.close(); }
+  free(cp);
+
   nm.toCharArray(petIdx.items[slot].name, 13); petIdx.items[slot].valid = 1; petIdx.items[slot].partner = ptr;
-  savePetIdxFS(); loadedPetId = -1; needsFullRedraw = true; flushDraw(); playSound(2);
+  savePetIdxFS(); loadedCharId = -1;
+  if (stIdx == CHAR_STATES - 1) { needsFullRedraw = true; flushDraw(); playSound(2); }
   reply(200, "text/plain", "OK");
 }
 
-void handleDelPet() {
-  int slot = constrain(server.arg("val").toInt(), 0, MAX_CUSTOM_PETS - 1);
-  petIdx.items[slot].valid = 0; petIdx.items[slot].name[0] = 0; LittleFS.remove(petFilePath(slot));
-  for (int o = 0; o < 3; o++) if (layout.upper[o] == 30 + slot) layout.upper[o] = 0;
-  savePetIdxFS(); saveLayoutFS(); loadedPetId = -1; needsFullRedraw = true; flushDraw();
-  reply(200, "text/plain", "OK");
-}
-
-void handleGetPet() {
+void handleGetCpetState() {
   int id = server.arg("val").toInt();
-  PetMesh* m = (PetMesh*)malloc(sizeof(PetMesh));
-  if (!m) { reply(500, "text/plain", "NOMEM"); return; }
+  int stIdx = constrain(server.arg("st").toInt(), 0, CHAR_STATES - 1);
+  CharPack* cp = (CharPack*)malloc(sizeof(CharPack));
+  if (!cp) { reply(500, "text/plain", "NOMEM"); return; }
   bool ok = false;
-  if (id >= 27 && id <= 29) { PetMesh* prev = activePetMesh; activePetMesh = m; buildBuiltinPet(id); activePetMesh = prev; ok = true; }
-  else if (id >= 30 && id < 30 + MAX_CUSTOM_PETS) { File f = LittleFS.open(petFilePath(id - 30), "r"); if (f && f.size() == sizeof(PetMesh)) { f.read((uint8_t*)m, sizeof(PetMesh)); f.close(); ok = true; } else if (f) f.close(); }
-  if (!ok) { free(m); reply(404, "text/plain", "Not found"); return; }
-  String j = "{\"name\":\"" + String(m->name) + "\",\"pal\":["; for (int i = 0; i < 16; i++) { if (i > 0) j += ","; j += String(m->palette[i]); }
-  j += "],\"verts\":["; for (int i = 0; i < m->vCount; i++) { if (i > 0) j += ","; j += "[" + String(m->verts[i].x) + "," + String(m->verts[i].y) + "," + String(m->verts[i].z) + "," + String(m->verts[i].part) + "]"; }
-  j += "],\"tris\":["; for (int i = 0; i < m->tCount; i++) { if (i > 0) j += ","; j += "[" + String(m->tris[i].a) + "," + String(m->tris[i].b) + "," + String(m->tris[i].c) + "," + String(m->tris[i].pal) + "]"; }
-  j += "]}"; free(m); reply(200, "application/json", j);
+  if (id == 27) { buildBuiltinCat(cp); ok = true; }
+  else if (id == 28) { buildBuiltinRobo(cp); ok = true; }
+  else if (id == 29) { buildBuiltinSlime(cp); ok = true; }
+  else if (id >= 30 && id < 30 + MAX_CUSTOM_PETS) {
+    File f = LittleFS.open(cpetFilePath(id - 30), "r");
+    if (f && f.size() == sizeof(CharPack)) { f.read((uint8_t*)cp, sizeof(CharPack)); f.close(); ok = true; }
+    else if (f) f.close();
+  }
+  if (!ok) { free(cp); reply(404, "text/plain", "Not found"); return; }
+  String j = "{\"name\":\"" + String(cp->name) + "\",\"fps\":" + String(cp->fps) + ",\"partner\":" + String(cp->partner) + ",\"hex\":\"";
+  j.reserve(CHAR_FRAMES * 576 * 4 + 64);
+  const char hm[] = "0123456789abcdef";
+  for (int f = 0; f < CHAR_FRAMES; f++) for (int i = 0; i < 576; i++) {
+    uint16_t c = cp->frames[stIdx][f][i];
+    j += hm[(c>>12)&15]; j += hm[(c>>8)&15]; j += hm[(c>>4)&15]; j += hm[c&15];
+  }
+  j += "\"}"; free(cp);
+  reply(200, "application/json", j);
+}
+
+void handleDelCpet() {
+  int slot = constrain(server.arg("val").toInt(), 0, MAX_CUSTOM_PETS - 1);
+  petIdx.items[slot].valid = 0; petIdx.items[slot].name[0] = 0;
+  LittleFS.remove(cpetFilePath(slot));
+  for (int o = 0; o < 3; o++) if (layout.upper[o] == 30 + slot) layout.upper[o] = 0;
+  savePetIdxFS(); saveLayoutFS(); loadedCharId = -1; needsFullRedraw = true; flushDraw();
+  reply(200, "text/plain", "OK");
 }
 
 void parseStepsString(const String& str, int slotIdx, bool isPreview) {
@@ -1928,7 +2000,7 @@ void handleCmd() {
   else if (a == "orient") { int m = server.arg("val").toInt(); setOrientation(m); currentTiltAngle = (m == 1) ? -90 : (m == 2 ? 90 : 0); }
   else if (a == "setpair") {
     int ori = constrain(server.arg("ori").toInt(), 0, 2); layout.upper[ori] = constrain(server.arg("u").toInt(), 0, 32); layout.lower[ori] = constrain(server.arg("l").toInt(), 0, 21);
-    saveLayoutFS(); if (ori == currentOri) { petZone = 0; petZoneEnteredMs = millis(); if (layout.upper[ori] >= 27) ensurePetLoaded(layout.upper[ori]); needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
+    saveLayoutFS(); if (ori == currentOri) { petZone = 0; petZoneEnteredMs = millis(); if (layout.upper[ori] >= 27) ensureCharLoaded(layout.upper[ori]); needsFullRedraw = true; lowerNeedsFullRedraw = true; } playSound(2);
   } else if (a == "setslot") {
     String scr = server.arg("scr"); int ori = constrain(server.arg("ori").toInt(), 0, 2), pill = server.arg("pill").toInt();
     if (scr == "u") {
@@ -1939,7 +2011,7 @@ void handleCmd() {
       else if (pill >= 27 && pill <= 29) layout.lower[ori] = 21;
       else if (pill >= 30 && pill <= 32) layout.lower[ori] = (petIdx.items[pill - 30].partner != 255) ? petIdx.items[pill - 30].partner : 21;
       if (ori == currentOri && pill >= 18 && pill < 24) loadAnimSlotInto(pill - 18, animBufU, loadedAnimSlotU);
-      if (ori == currentOri && pill >= 27) { petZone = 0; petZoneEnteredMs = millis(); ensurePetLoaded(pill); }
+      if (ori == currentOri && pill >= 27) { petZone = 0; petZoneEnteredMs = millis(); ensureCharLoaded(pill); }
     } else if (scr == "l") {
       layout.lower[ori] = constrain(pill, 0, 21);
       if (pill >= 8 && pill < 14 && (pill - 8) < animIdx.count && animIdx.items[pill - 8].partner != 255) layout.upper[ori] = animIdx.items[pill - 8].partner;
@@ -1971,7 +2043,7 @@ void handleStatus() {
   j += "\"vibeOn\":" + String(vibeEnabled ? "true" : "false") + ",\"vibeStr\":" + String(masterVibe) + ",\"vibeAuto\":" + String(vibeAutoSync ? "true" : "false") + ",\"auto\":" + String(autoBrightness ? "true" : "false") + ",";
   j += "\"bright\":" + String(pct) + ",\"ldr\":" + String((int)smoothedLDR) + ",";
   j += "\"calPat\":" + String(calPattern) + ",\"calTgt\":" + String(calTarget) + ",";
-  j += "\"petZone\":" + String(petZone) + ",\"petX\":" + String((int)petX) + ",\"petY\":" + String((int)petY) + ",\"lPetX\":" + String((int)roundf(lPetX)) + ",\"lPetY\":" + String((int)roundf(lPetY)) + ",\"petYaw\":" + String(petYaw, 2) + ",\"petSleep\":" + String(petSleeping ? "true" : "false") + ",\"petHappy\":" + String(petHappyT, 2) + ",";
+  j += "\"petZone\":" + String(petZone) + ",\"petState\":" + String(petState) + ",\"petFlip\":" + String(petFlipX ? "true" : "false") + ",\"petX\":" + String((int)petX) + ",\"petY\":" + String((int)petY) + ",\"lPetX\":" + String((int)roundf(lPetX)) + ",\"lPetY\":" + String((int)roundf(lPetY)) + ",\"petSleep\":" + String(petSleeping ? "true" : "false") + ",";
   j += "\"hh\":" + String(clockHour) + ",\"mm\":" + String(clockMin) + ",\"ss\":" + String(clockSec) + ",\"dow\":" + String(clockDow) + ",\"date\":" + String(clockDate) + ",";
   j += "\"pomoMin\":" + String(pomoSetMinutes) + ",\"pomoBreakMin\":" + String(pomoBreakMinutes) + ",\"pomoBreak\":" + String(pomoIsBreak ? "true" : "false") + ",\"pomoSec\":" + String(pomoSecondsLeft) + ",\"pomoRun\":" + String(pomoRunning ? "true" : "false") + ",";
   j += "\"swSec\":" + String(swSeconds) + ",\"swRun\":" + String(swRunning ? "true" : "false") + ",";
@@ -1993,11 +2065,11 @@ void setup() {
   char idBuf[8]; sprintf(idBuf, "%06X", (uint32_t)(mac & 0xFFFFFF));
   devId = String(idBuf);
 
-  wavBuf        = (uint8_t*)malloc(MAX_WAV_BYTES);
-  lowerBuf      = (uint16_t*)heap_caps_malloc(128 * 80 * sizeof(uint16_t), MALLOC_CAP_DMA);
-  animBufU      = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
-  animBufL      = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
-  activePetMesh = (PetMesh*)malloc(sizeof(PetMesh));
+  wavBuf         = (uint8_t*)malloc(MAX_WAV_BYTES);
+  lowerBuf       = (uint16_t*)heap_caps_malloc(128 * 80 * sizeof(uint16_t), MALLOC_CAP_DMA);
+  animBufU       = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  animBufL       = (uint16_t*)malloc(MAX_ANIM_FRAMES * 576 * sizeof(uint16_t));
+  activeCharPack = (CharPack*)malloc(sizeof(CharPack));
 
   if (LittleFS.begin(true)) loadFromFS(); else seedDefaults();
 
@@ -2042,7 +2114,7 @@ void setup() {
   server.on("/cmd", handleCmd); server.on("/status", handleStatus); server.on("/get_studio", handleGetStudio);
   server.on("/set_cal", HTTP_POST, handleSetCal); server.on("/save_cal_img", HTTP_POST, handleSaveCalImg);
   server.on("/save_photo", HTTP_POST, handleSavePhoto); server.on("/del_photo", handleDelPhoto); server.on("/get_photo", handleGetPhoto);
-  server.on("/save_pet", HTTP_POST, handleSavePet); server.on("/del_pet", handleDelPet); server.on("/get_pet", handleGetPet);
+  server.on("/save_cpet_state", HTTP_POST, handleSaveCpetState); server.on("/get_cpet_state", handleGetCpetState); server.on("/del_cpet", handleDelCpet);
   server.on("/test_sfx", HTTP_POST, handleTestSfx); server.on("/save_sfx", HTTP_POST, handleSaveSfx);
   server.on("/test_vibe", HTTP_POST, handleTestVibe); server.on("/save_vibe", HTTP_POST, handleSaveVibe);
   server.on("/save_wav", HTTP_POST, handleSaveWav);
@@ -2124,7 +2196,7 @@ void loop() {
 
   if (screenOn && calPattern == 0 && !volOsdActive && up >= 27 && up <= 32) {
     unsigned long prevT = lastPetFrameMs;
-    updatePetPhysics();
+    updateCharPhysics();
     if (lastPetFrameMs != prevT) {
       drawUpperUI();
       if (lp == 21) drawLowerUI();
